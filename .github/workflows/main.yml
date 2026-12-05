@@ -1,9 +1,7 @@
 name: FreeBSD pkg filesite A/B
 
 on:
-  push:
-    branches:
-      - codex/freebsd-pkg-rwhich-ab-20261205
+  workflow_dispatch:
 
 permissions:
   contents: read
