@@ -1,0 +1,69 @@
+name: FreeBSD pkg filesite A/B
+
+on:
+  push:
+    branches:
+      - codex/freebsd-pkg-rwhich-ab-20261205
+
+permissions:
+  contents: read
+
+jobs:
+  freebsd:
+    name: FreeBSD ${{ matrix.variant }} / ${{ matrix.repeat }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [default, no-rwhich]
+        repeat: [1, 2]
+        include:
+          - variant: default
+            pkg_env: ''
+          - variant: no-rwhich
+            pkg_env: env PKG_RWHICH_DATABASE=no
+
+    steps:
+      - name: Check out ezQuake PR 1274
+        uses: actions/checkout@v7
+        with:
+          repository: sopparus/ezquake-source
+          ref: 2b38d7bcc0ae0f55619c0f12b50d6c81de11a9c9
+          persist-credentials: false
+          submodules: true
+          fetch-depth: 0
+
+      - name: Fetch upstream tags for version metadata
+        run: |
+          git remote add upstream https://github.com/QW-Group/ezquake-source.git
+          git fetch --tags --no-recurse-submodules upstream
+
+      - name: Build in a FreeBSD VM
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
+        with:
+          release: '14.5'
+          prepare: |
+            uname -rm
+            pkg -v
+            ${{ matrix.pkg_env }} pkg -vv | grep '^PKG_RWHICH_DATABASE'
+            /usr/bin/time -p ${{ matrix.pkg_env }} pkg install -y cmake-core curl git minizip ninja pcre2 pkgconf
+            pkg query -a '%n %v' > pkg-installed-unsorted.txt
+            LC_ALL=C sort pkg-installed-unsorted.txt > pkg-installed.txt
+            sha256 pkg-installed.txt
+          run: |
+            git config --global --add safe.directory "$PWD"
+            git rev-parse HEAD
+            cmake --preset server-only
+            cmake --build --preset server-only-release --parallel
+            tar -C build-server-only/Release -cf build-server-only/Release/ezquakesv.tar ezquakesv
+
+      - name: Archive build and package inventory
+        uses: actions/upload-artifact@v7
+        with:
+          name: FreeBSD-${{ matrix.variant }}-${{ matrix.repeat }}
+          path: |
+            build-server-only/Release/ezquakesv.tar
+            pkg-installed.txt
+          if-no-files-found: error
+          compression-level: 9
