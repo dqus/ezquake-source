@@ -985,6 +985,7 @@ static void PF_clientcommand(void)
 {
 	int entnum = G_EDICTNUM(OFS_PARM0);
 	client_t *client;
+	tokenizecontext_t saved;
 
 	if (entnum < 1 || entnum > MAX_CLIENTS) {
 		PR_RunError("PF_clientcommand: entity is not a client");
@@ -994,7 +995,11 @@ static void PF_clientcommand(void)
 		Con_Printf("PF_clientcommand: client is not active\n");
 		return;
 	}
+
+	// The command can reenter QuakeC and call tokenize on the same context.
+	saved = pr1_tokencontext;
 	SV_ExecuteUserCommandFromProgs(client, PF_VarString(1));
+	pr1_tokencontext = saved;
 }
 
 /*
