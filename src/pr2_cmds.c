@@ -752,15 +752,19 @@ PF2_executecmd
 */
 void PF2_executecmd(void)
 {
-	int old_other, old_self; // mod_consolecmd will be executed, so we need to store this
+	sv_cmd_context_t saved;
 
-	old_self = pr_global_struct->self;
-	old_other = pr_global_struct->other;
+	// GAME_INIT can execute commands before the mod has supplied its globals.
+	if (!sv.game_edicts) {
+		Cmd_SaveContext(&saved.args);
+		Cbuf_ExecuteEx(&cbuf_server);
+		Cmd_RestoreContext(&saved.args);
+		return;
+	}
 
+	SV_SaveCommandContext(&saved);
 	Cbuf_ExecuteEx(&cbuf_server);
-
-	pr_global_struct->self = old_self;
-	pr_global_struct->other = old_other;
+	SV_RestoreCommandContext(&saved);
 }
 
 /*
@@ -778,7 +782,7 @@ void PF2_readcmd(char *str, char *buf, int sizebuff)
 	redirect_t old;
 	client_t *recipient;
 
-	Cbuf_ExecuteEx(&cbuf_server);
+	PF2_executecmd();
 	Cbuf_AddTextEx(&cbuf_server, str);
 
 	old = sv_redirected;
@@ -788,7 +792,7 @@ void PF2_readcmd(char *str, char *buf, int sizebuff)
 		SV_EndRedirect();
 
 	SV_BeginRedirect(RD_MOD);
-	Cbuf_ExecuteEx(&cbuf_server);
+	PF2_executecmd();
 
 	strlcpy(buf, outputbuf, sizebuff);
 
@@ -816,7 +820,7 @@ void PF2_redirectcmd(int entnum, char *str)
 
 	if (sv_redirected) {
 		Cbuf_AddTextEx(&cbuf_server, str);
-		Cbuf_ExecuteEx(&cbuf_server);
+		PF2_executecmd();
 		return;
 	}
 
@@ -826,7 +830,7 @@ void PF2_redirectcmd(int entnum, char *str)
 
 	SV_BeginRedirect((redirect_t)(RD_MOD + entnum));
 	Cbuf_AddTextEx(&cbuf_server, str);
-	Cbuf_ExecuteEx(&cbuf_server);
+	PF2_executecmd();
 	SV_EndRedirect();
 }
 

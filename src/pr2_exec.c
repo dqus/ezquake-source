@@ -506,7 +506,7 @@ void PR2_GameConsoleCommand(void)
 	sv_cmd_context_t saved;
 	client_t *sender = sv.command_sender;
 
-	if (!sv_vm)
+	if (!sv_vm || !sv.game_edicts)
 		return;
 
 	SV_SaveCommandContext(&saved);
