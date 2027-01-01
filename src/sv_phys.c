@@ -1004,16 +1004,14 @@ void SV_RunEntity (edict_t *ent)
 
 /*
 ** SV_RunNQNewmis
-** 
-** sv_player will be valid
 */
-void SV_RunNQNewmis (void)
+void SV_RunNQNewmis (edict_t *player)
 {
 	edict_t	*ent;
 	double save_frametime;
 	int i, pl;
 
-	pl = EDICT_TO_PROG(sv_player);
+	pl = EDICT_TO_PROG(player);
 	ent = NEXT_EDICT(sv.edicts);
 	for (i=1 ; i<sv.num_edicts ; i++, ent = NEXT_EDICT(ent))
 	{
@@ -1071,8 +1069,7 @@ SV_Physics
 void SV_Physics (void)
 {
 	int i;
-	client_t *cl,*savehc;
-	edict_t *savesvpl;
+	client_t *cl;
 	edict_t *ent;
 
 	if (sv.state != ss_active)
@@ -1123,32 +1120,22 @@ void SV_Physics (void)
 	if (PR_GLOBAL(force_retouch))
 		PR_GLOBAL(force_retouch)--;
 
-	savesvpl = sv_player;
-	savehc = sv_client;
-
 	// so spec will have right goalentity - if speccing someone
 	for ( i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++ )
 	{
 		if ( cl->state == cs_free )
 			continue;
 
-		sv_client = cl;
-		sv_player = cl->edict;
-
-		if (sv_client->spectator && sv_client->spec_track > 0)
-			sv_player->v->goalentity = EDICT_TO_PROG(svs.clients[sv_client->spec_track-1].edict);
+		if (cl->spectator && cl->spec_track > 0)
+			cl->edict->v->goalentity = EDICT_TO_PROG(svs.clients[cl->spec_track-1].edict);
 	}
-
-	sv_player = savesvpl;
-	sv_client = savehc;
 }
 
 #ifdef USE_PR2
 void SV_RunBots(void)
 {
 	int i;
-	client_t *cl,*savehc;
-	edict_t *savesvpl;
+	client_t *cl;
 	double max_physfps = sv_maxfps.value;
 #ifdef SERVERONLY
 	static double extramsec = 0;
@@ -1188,9 +1175,6 @@ void SV_RunBots(void)
 	sv.old_bot_time = sv.time;
 #endif
 
-	savesvpl = sv_player;
-	savehc = sv_client;
-
 	PR_GLOBAL(frametime) = sv_frametime;
 	SV_ProgStartFrame (true);
 
@@ -1199,21 +1183,12 @@ void SV_RunBots(void)
 	//
 	for ( i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++ )
 	{
-		extern void SV_PreRunCmd(void);
-		extern void SV_RunCmd (usercmd_t *ucmd, int sequence, qbool inside, qbool simulate);
-		extern void SV_PostRunCmd(void);
-
 		if ( cl->state == cs_free )
 			continue;
 		if ( !cl->isBot )
 			continue;
 
-		sv_client = cl;
-		sv_player = cl->edict;
-
-		SV_PreRunCmd();
-		SV_RunCmd (&cl->botcmd, 0, false, false);
-		SV_PostRunCmd();
+		SV_RunBotCmd(cl);
 
 		cl->lastcmd = cl->botcmd;
 		cl->lastcmd.buttons = 0;
@@ -1234,9 +1209,6 @@ void SV_RunBots(void)
 			cl->antilag_position_next = 0;
 		}
 	}
-
-	sv_player = savesvpl;
-	sv_client = savehc;
 }
 #endif
 

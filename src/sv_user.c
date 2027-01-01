@@ -32,15 +32,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 
 static void SV_ClientDownloadComplete(client_t* cl);
-static void Cmd_StopDownload_f(void);
+static void Cmd_StopDownload_f(client_t *sv_client);
 
 #ifdef SV_HAS_CSQC
 extern cvar_t sv_csqc_progname;
 #endif
-
-edict_t	*sv_player;
-
-usercmd_t	cmd;
 
 cvar_t	sv_spectalk = {"sv_spectalk", "1"};
 cvar_t	sv_sayteam_to_spec = {"sv_sayteam_to_spec", "1"};
@@ -175,7 +171,7 @@ static void OnChange_sv_minpitch (cvar_t *var, char *str, qbool *cancel)
 
 USER STRINGCMD EXECUTION
 
-sv_client and sv_player will be valid.
+sv_client is the sender passed to each client command.
 ============================================================
 */
 
@@ -186,7 +182,7 @@ PlayerCheckPing
 Check that player's ping falls below sv_maxping value
 ==================
 */
-qbool PlayerCheckPing(void)
+static qbool PlayerCheckPing(client_t *sv_client)
 {
 
 	if (sv_client->maxping_met) return true;
@@ -367,7 +363,7 @@ This will be sent on the initial connection and upon each server load.
 ================
 */
 int SV_VIPbyIP (netadr_t adr);
-static void Cmd_New_f (void)
+static void Cmd_New_f (client_t *sv_client)
 {
 	int			playernum;
 	extern cvar_t sv_serverip;
@@ -655,7 +651,7 @@ static void Cmd_New_f (void)
 	MSG_WriteFloat(&sv_client->netchan.message, /* sv_client->entgravity */ movevars.entgravity); // FIXME: this does't work, Tonik?
 
 	if (!sv_client->spectator) {
-		if (!PlayerCheckPing()) {
+		if (!PlayerCheckPing(sv_client)) {
 			sv_client->old_frags = 0;
 			SV_SetClientConnectionTime(sv_client);
 			sv_client->spectator = true;
@@ -691,7 +687,7 @@ static void Cmd_New_f (void)
 Cmd_Soundlist_f
 ==================
 */
-static void Cmd_Soundlist_f (void)
+static void Cmd_Soundlist_f (client_t *sv_client)
 {
 	int n, count, next;
 
@@ -706,7 +702,7 @@ static void Cmd_Soundlist_f (void)
 	{
 		SV_ClearReliable (sv_client);
 		Con_Printf ("SV_Soundlist_f from different level\n");
-		Cmd_New_f ();
+		Cmd_New_f (sv_client);
 		return;
 	}
 
@@ -762,7 +758,7 @@ static char *TrimModelName (const char *full)
 Cmd_Modellist_f
 ==================
 */
-static void Cmd_Modellist_f (void)
+static void Cmd_Modellist_f (client_t *sv_client)
 {
 	char		**s;
 	unsigned	n;
@@ -778,7 +774,7 @@ static void Cmd_Modellist_f (void)
 	if (Q_atoi(Cmd_Argv(1)) != svs.spawncount) {
 		SV_ClearReliable (sv_client);
 		Con_Printf ("SV_Modellist_f from different level\n");
-		Cmd_New_f ();
+		Cmd_New_f (sv_client);
 		return;
 	}
 
@@ -929,7 +925,7 @@ static void SV_SendRDPrespawnPage(client_t *client, unsigned int cursor, unsigne
 Cmd_PreSpawn_f
 ==================
 */
-static void Cmd_PreSpawn_f (void)
+static void Cmd_PreSpawn_f (client_t *sv_client)
 {
 	unsigned int buf;
 	unsigned int check;
@@ -955,7 +951,7 @@ static void Cmd_PreSpawn_f (void)
 	{
 		SV_ClearReliable (sv_client);
 		Con_Printf ("SV_PreSpawn_f from different level\n");
-		Cmd_New_f ();
+		Cmd_New_f (sv_client);
 		return;
 	}
 
@@ -1120,7 +1116,7 @@ static void Cmd_PreSpawn_f (void)
 Cmd_Spawn_f
 ==================
 */
-static void Cmd_Spawn_f (void)
+static void Cmd_Spawn_f (client_t *sv_client)
 {
 	int         i;
 	client_t    *client;
@@ -1137,7 +1133,7 @@ static void Cmd_Spawn_f (void)
 	{
 		SV_ClearReliable (sv_client);
 		Con_Printf ("SV_Spawn_f from different level\n");
-		Cmd_New_f ();
+		Cmd_New_f (sv_client);
 		return;
 	}
 
@@ -1244,16 +1240,16 @@ static void Cmd_Spawn_f (void)
 SV_SpawnSpectator
 ==================
 */
-static void SV_SpawnSpectator (void)
+static void SV_SpawnSpectator (edict_t *player)
 {
 	int i;
 	edict_t *e;
 
-	VectorClear (sv_player->v->origin);
-	VectorClear (sv_player->v->view_ofs);
-	sv_player->v->view_ofs[2] = 22;
-	sv_player->v->fixangle = true;
-	sv_player->v->movetype = MOVETYPE_NOCLIP; // progs can change this to MOVETYPE_FLY, for example
+	VectorClear (player->v->origin);
+	VectorClear (player->v->view_ofs);
+	player->v->view_ofs[2] = 22;
+	player->v->fixangle = true;
+	player->v->movetype = MOVETYPE_NOCLIP; // progs can change this to MOVETYPE_FLY, for example
 
 	// search for an info_playerstart to spawn the spectator at
 	for (i=MAX_CLIENTS-1 ; i<sv.num_edicts ; i++)
@@ -1261,8 +1257,8 @@ static void SV_SpawnSpectator (void)
 		e = EDICT_NUM(i);
 		if (!strcmp(PR_GetEntityString(e->v->classname), "info_player_start"))
 		{
-			VectorCopy (e->v->origin, sv_player->v->origin);
-			VectorCopy (e->v->angles, sv_player->v->angles);
+			VectorCopy (e->v->origin, player->v->origin);
+			VectorCopy (e->v->angles, player->v->angles);
 			return;
 		}
 	}
@@ -1294,7 +1290,7 @@ static void SV_QueueServerinfoDiff(client_t *client)
 Cmd_Begin_f
 ==================
 */
-static void Cmd_Begin_f (void)
+static void Cmd_Begin_f (client_t *sv_client)
 {
 	unsigned pmodel = 0, emodel = 0;
 	int i;
@@ -1308,7 +1304,7 @@ static void Cmd_Begin_f (void)
 	{
 		SV_ClearReliable (sv_client);
 		Con_Printf ("SV_Begin_f from different level\n");
-		Cmd_New_f ();
+		Cmd_New_f (sv_client);
 		return;
 	}
 
@@ -1327,7 +1323,7 @@ static void Cmd_Begin_f (void)
 	if (!sv.loadgame)
 	{
 		if (sv_client->spectator)
-			SV_SpawnSpectator ();
+			SV_SpawnSpectator (sv_client->edict);
 
 		// copy spawn parms out of the client_t
 		for (i=0 ; i< NUM_SPAWN_PARMS ; i++)
@@ -1335,13 +1331,13 @@ static void Cmd_Begin_f (void)
 
 		// call the spawn function
 		pr_global_struct->time = sv.time;
-		pr_global_struct->self = EDICT_TO_PROG(sv_player);
+		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 		G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 		PR_GameClientConnect(sv_client->spectator);
 
 		// actually spawn the player
 		pr_global_struct->time = sv.time;
-		pr_global_struct->self = EDICT_TO_PROG(sv_player);
+		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 		PR_GamePutClientInServer(sv_client->spectator);
 	}
 
@@ -1401,7 +1397,7 @@ static void Cmd_Begin_f (void)
 SV_DownloadNextFile
 ==================
 */
-static qbool SV_DownloadNextFile (void)
+static qbool SV_DownloadNextFile (client_t *sv_client)
 {
 	int		num;
 	char		*name, n[MAX_OSPATH];
@@ -1426,14 +1422,14 @@ static qbool SV_DownloadNextFile (void)
 	if (num == 0)
 	{
 		Con_Printf((char *)Q_redtext(incorrect_demo_number));
-		return SV_DownloadNextFile();
+		return SV_DownloadNextFile(sv_client);
 	}
 	if (!(name = SV_MVDNum(num)))
 	{
 		Con_Printf((char *)Q_yelltext((unsigned char*)va("Demo number %d not found.\n",
 			(num & 0xFF000000) ? -(num >> 24) : 
 				((num & 0x00800000) ? (num | 0xFF000000) : num) )));
-		return SV_DownloadNextFile();
+		return SV_DownloadNextFile(sv_client);
 	}
 	//Con_Printf("downloading demos/%s\n",name);
 	snprintf(n, sizeof(n), "download demos/%s\n", name);
@@ -1453,7 +1449,7 @@ This is a sub routine for  SV_NextDownload(), called when download complete, we 
 
 */
 
-void SV_CompleteDownoload(void)
+static void SV_CompleteDownoload(client_t *sv_client)
 {
 	unsigned char download_completed[] = "Download completed.\n";
 
@@ -1464,7 +1460,7 @@ void SV_CompleteDownoload(void)
 
 	Con_Printf((char *)Q_redtext(download_completed));
 
-	if (SV_DownloadNextFile())
+	if (SV_DownloadNextFile(sv_client))
 		return;
 
 	// if map changed tell the client to reconnect
@@ -1488,7 +1484,7 @@ Cmd_NextDownload_f
 
 // qqshka: percent is optional, u can't relay on it
 
-void SV_NextChunkedDownload(int chunknum, int percent, int chunked_download_number)
+static void SV_NextChunkedDownload(client_t *sv_client, int chunknum, int percent, int chunked_download_number)
 {
 #define CHUNKSIZE 1024
 	char buffer[CHUNKSIZE];
@@ -1502,7 +1498,7 @@ void SV_NextChunkedDownload(int chunknum, int percent, int chunked_download_numb
 
 	if (chunknum < 0)
 	{  // qqshka: FTE's chunked download does't have any way of signaling what client complete dl-ing, so doing it this way.
-		SV_CompleteDownoload();
+		SV_CompleteDownoload(sv_client);
 		return;
 	}
 
@@ -1521,7 +1517,7 @@ void SV_NextChunkedDownload(int chunknum, int percent, int chunked_download_numb
 	bytes = (int)min(CHUNKSIZE, sv_client->downloadsize - offset);
 	if (VFS_SEEK(sv_client->download, offset, SEEK_SET) ||
 		VFS_READ(sv_client->download, buffer, bytes, NULL) != bytes) {
-		Cmd_StopDownload_f();
+		Cmd_StopDownload_f(sv_client);
 		return;
 	}
 	if (bytes < CHUNKSIZE) {
@@ -1555,7 +1551,7 @@ void SV_NextChunkedDownload(int chunknum, int percent, int chunked_download_numb
 
 #endif
 
-static void Cmd_NextDownload_f (void)
+static void Cmd_NextDownload_f (client_t *sv_client)
 {
 	byte    buffer[FILE_TRANSFER_BUF_SIZE];
 	int     r, tmp;
@@ -1569,7 +1565,7 @@ static void Cmd_NextDownload_f (void)
 #ifdef FTE_PEXT_CHUNKEDDOWNLOADS
 	if (sv_client->fteprotocolextensions & FTE_PEXT_CHUNKEDDOWNLOADS)
 	{
-		SV_NextChunkedDownload(atoi(Cmd_Argv(1)), atoi(Cmd_Argv(2)), atoi(Cmd_Argv(3)));
+		SV_NextChunkedDownload(sv_client, atoi(Cmd_Argv(1)), atoi(Cmd_Argv(2)), atoi(Cmd_Argv(3)));
 		return;
 	}
 #endif
@@ -1600,7 +1596,7 @@ static void Cmd_NextDownload_f (void)
 			ClientReliableWrite_Begin(sv_client, svc_download, 4);
 			ClientReliableWrite_Short(sv_client, -1);
 			ClientReliableWrite_Byte(sv_client, 0);
-			SV_DownloadNextFile();
+			SV_DownloadNextFile(sv_client);
 			return;
 		}
 	}
@@ -1621,7 +1617,7 @@ static void Cmd_NextDownload_f (void)
 	sv_client->file_percent = percent; //bliP: file percent
 
 	if (sv_client->downloadcount == sv_client->downloadsize)
-		SV_CompleteDownoload();
+		SV_CompleteDownoload(sv_client);
 }
 
 static void OutofBandPrintf(netadr_t where, char *fmt, ...)
@@ -1647,7 +1643,7 @@ SV_NextUpload
 ==================
 */
 void SV_ReplaceChar(char *s, char from, char to);
-void SV_CancelUpload(void)
+static void SV_CancelUpload(client_t *sv_client)
 {
 	SV_ClientPrintf(sv_client, PRINT_HIGH, "Upload denied\n");
 	ClientReliableWrite_Begin (sv_client, svc_stufftext, 8);
@@ -1659,7 +1655,7 @@ void SV_CancelUpload(void)
 		sv_client->file_percent = 0; //bliP: file percent
 	}
 }
-static void SV_NextUpload (void)
+static void SV_NextUpload (client_t *sv_client)
 {
 	int	percent;
 	int	size;
@@ -1673,7 +1669,7 @@ static void SV_NextUpload (void)
 #endif //_WIN32
 	   )
 	{ //bliP: can't upload back a directory
-		SV_CancelUpload();
+		SV_CancelUpload(sv_client);
 		// suck out rest of packet
 		size = MSG_ReadShort ();
 		MSG_ReadByte ();
@@ -1687,7 +1683,7 @@ static void SV_NextUpload (void)
 
 	if (size <= 0 || size >= MAX_DATAGRAM || percent < 0 || percent > 100)
 	{
-		SV_CancelUpload();
+		SV_CancelUpload(sv_client);
 		return;
 	}
 
@@ -1697,7 +1693,7 @@ static void SV_NextUpload (void)
 		if (pos < 0 || (sv_client->remote_snap && pos > (int64_t)sv_maxuploadsize.value - size))
 		{
 			msg_readcount += size;
-			SV_CancelUpload();
+			SV_CancelUpload(sv_client);
 			return;
 		}
 	}
@@ -1877,7 +1873,7 @@ static qbool SV_ParseDemoNumber(const char *selector, int *num)
 Cmd_Download_f
 ==================
 */
-static void Cmd_Download_f(void)
+static void Cmd_Download_f(client_t *sv_client)
 {
 	char	*name, n[MAX_OSPATH], *val;
 	extern	cvar_t	allow_download;
@@ -2040,7 +2036,7 @@ static void Cmd_Download_f(void)
 	}
 	//<-
 
-	Cmd_NextDownload_f();
+	Cmd_NextDownload_f(sv_client);
 	return;
 
 deny_download:
@@ -2061,7 +2057,7 @@ deny_download:
 		ClientReliableWrite_Byte (sv_client, 0);
 	}
 
-	SV_DownloadNextFile();
+	SV_DownloadNextFile(sv_client);
 
 	return;
 }
@@ -2071,7 +2067,7 @@ deny_download:
 Cmd_DemoDownload_f
 ==================
 */
-static void Cmd_DemoDownload_f(void)
+static void Cmd_DemoDownload_f(client_t *sv_client)
 {
 	int		i, num;
 	unsigned char	download_queue_cleared[] = "Download queue cleared.\n";
@@ -2107,7 +2103,7 @@ static void Cmd_DemoDownload_f(void)
 
 	if (!strcmp(Cmd_Argv(1), "cancel") || !strcmp(Cmd_Argv(1), "stop"))
 	{
-		Cmd_StopDownload_f(); // should not have any arguments, so it's OK
+		Cmd_StopDownload_f(sv_client); // should not have any arguments, so it's OK
 		return;
 	}
 
@@ -2137,7 +2133,7 @@ static void Cmd_DemoDownload_f(void)
 		}
 		sv_client->demonum[sv_client->demonum[0] - i] = num;
 	}
-	SV_DownloadNextFile();
+	SV_DownloadNextFile(sv_client);
 }
 
 /*
@@ -2145,7 +2141,7 @@ static void Cmd_DemoDownload_f(void)
 Cmd_StopDownload_f
 ==================
 */
-static void Cmd_StopDownload_f(void)
+static void Cmd_StopDownload_f(client_t *sv_client)
 {
 	unsigned char	download_stopped[] = "Download stopped and download queue cleared.\n";
 
@@ -2186,8 +2182,9 @@ SV_Say
 ==================
 */
 
-static void SV_Say (qbool team)
+static void SV_Say (client_t *sv_client, qbool team)
 {
+	client_t *recipient = SV_RedirectClient();
 	qbool    fake = false;
 	client_t *client;
 	int      j, tmp, cls = 0;
@@ -2245,7 +2242,7 @@ static void SV_Say (qbool team)
 			return;
 		}
 
-		if (!SV_Broadcast(text+BROADCAST_PREFIX_LEN))
+		if (!SV_Broadcast(sv_client, text+BROADCAST_PREFIX_LEN))
 		{
 			return;
 		}
@@ -2253,14 +2250,16 @@ static void SV_Say (qbool team)
 #endif
 
 	// try handle say in the mod.
-	SV_EndRedirect ();
+	if (recipient)
+		SV_EndRedirect ();
 
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 
 	j = PR_ClientSay(team, p);
 
-	SV_BeginRedirect (RD_CLIENT);
+	if (recipient)
+		SV_BeginClientRedirect(recipient);
 
 	if (j)
 		return; // say was handled by mod.
@@ -2377,18 +2376,18 @@ static void SV_Say (qbool team)
 Cmd_Say_f
 ==================
 */
-static void Cmd_Say_f(void)
+static void Cmd_Say_f(client_t *sv_client)
 {
-	SV_Say (false);
+	SV_Say (sv_client, false);
 }
 /*
 ==================
 Cmd_Say_Team_f
 ==================
 */
-static void Cmd_Say_Team_f(void)
+static void Cmd_Say_Team_f(client_t *sv_client)
 {
-	SV_Say (true);
+	SV_Say (sv_client, true);
 }
 
 
@@ -2403,7 +2402,7 @@ The client is showing the scoreboard, so send new ping times for all
 clients
 =================
 */
-static void Cmd_Pings_f (void)
+static void Cmd_Pings_f (client_t *sv_client)
 {
 	client_t *client;
 	int j;
@@ -2428,16 +2427,16 @@ static void Cmd_Pings_f (void)
 Cmd_Kill_f
 ==================
 */
-static void Cmd_Kill_f (void)
+static void Cmd_Kill_f (client_t *sv_client)
 {
-	if (sv_player->v->health <= 0)
+	if (sv_client->edict->v->health <= 0)
 	{
 		SV_ClientPrintf (sv_client, PRINT_HIGH, "Can't suicide -- already dead!\n");
 		return;
 	}
 
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_ClientKill();
 }
 
@@ -2497,7 +2496,7 @@ void SV_TogglePause (const char *msg, int bit)
 Cmd_Pause_f
 ==================
 */
-static void Cmd_Pause_f (void)
+static void Cmd_Pause_f (client_t *sv_client)
 {
 	char st[CLIENT_NAME_LEN + 32];
 	qbool newstate;
@@ -2518,7 +2517,7 @@ static void Cmd_Pause_f (void)
 
 	if (GE_ShouldPause) {
 		pr_global_struct->time = sv.time;
-		pr_global_struct->self = EDICT_TO_PROG(sv_player);
+		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 		G_FLOAT(OFS_PARM0) = newstate;
 		PR_ExecuteProgram (GE_ShouldPause);
 		if (!G_FLOAT(OFS_RETURN))
@@ -2541,9 +2540,10 @@ Cmd_Drop_f
 The client is going to disconnect, so remove the connection immediately
 =================
 */
-static void Cmd_Drop_f (void)
+static void Cmd_Drop_f (client_t *sv_client)
 {
-	SV_EndRedirect ();
+	if (SV_RedirectClient() == sv_client)
+		SV_EndRedirect ();
 	if (sv_client->state == cs_zombie) // FIXME
 		return; // FIXME
 	if (!sv_client->spectator)
@@ -2558,7 +2558,7 @@ Cmd_PTrack_f
 Change the bandwidth estimate for a client
 =================
 */
-static void Cmd_PTrack_f (void)
+static void Cmd_PTrack_f (client_t *sv_client)
 {
 	int		i;
 	edict_t *ent, *tent;
@@ -2600,7 +2600,7 @@ Cmd_Rate_f
 Change the bandwidth estimate for a client
 =================
 */
-static void Cmd_Rate_f (void)
+static void Cmd_Rate_f (client_t *sv_client)
 {
 	int		rate;
 
@@ -2625,7 +2625,7 @@ Login to upload
 =================
 */
 int Master_Rcon_Validate (void);
-static void Cmd_TechLogin_f (void)
+static void Cmd_TechLogin_f (client_t *sv_client)
 {
 	if (sv_client->logincount > 4) //denied
 		return;
@@ -2656,7 +2656,7 @@ static void Cmd_TechLogin_f (void)
 Cmd_Upload_f
 ================
 */
-static void Cmd_Upload_f (void)
+static void Cmd_Upload_f (client_t *sv_client)
 {
 	FILE *f;
 	char str[MAX_OSPATH];
@@ -2738,7 +2738,7 @@ char *shortinfotbl[] =
 	NULL
 };
 
-static void Cmd_SetInfo_f (void)
+static void Cmd_SetInfo_f (client_t *sv_client)
 {
 	extern cvar_t sv_forcenick;
 	sv_client_state_t saved_state;
@@ -2808,7 +2808,7 @@ static void Cmd_SetInfo_f (void)
 	strlcpy(oldval, Info_Get(&sv_client->_userinfo_ctx_, Cmd_Argv(1)), sizeof(oldval));
 
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	if (PR_UserInfoChanged(0))
 		return; // does not allowed to be changed by mod.
 
@@ -2940,7 +2940,7 @@ static void Cmd_ShowServerinfo_f (void)
 	Info_Print (svs.info);
 }
 
-static void Cmd_NoSnap_f(void)
+static void Cmd_NoSnap_f(client_t *sv_client)
 {
 	if (*sv_client->uploadfn)
 	{
@@ -2954,7 +2954,7 @@ static void Cmd_NoSnap_f(void)
 Cmd_MinPing_f
 ==============
 */
-static void Cmd_MinPing_f (void)
+static void Cmd_MinPing_f (client_t *sv_client)
 {
 	float minping;
 	switch (Cmd_Argc())
@@ -2985,7 +2985,7 @@ static void Cmd_MinPing_f (void)
 Cmd_AirStep_f
 ==============
 */
-static void Cmd_AirStep_f (void)
+static void Cmd_AirStep_f (client_t *sv_client)
 {
 	int val;
 	unsigned char red_airstep[64] = "pm_airstep";
@@ -3103,7 +3103,7 @@ Cmd_Join_f
 Set client to player mode without reconnecting
 ==================
 */
-static void Cmd_Join_f (void)
+static void Cmd_Join_f (client_t *sv_client)
 {
 	int i;
 	int clients;
@@ -3141,7 +3141,7 @@ static void Cmd_Join_f (void)
 		return;
 	}
 
-	if (!PlayerCheckPing()) {
+	if (!PlayerCheckPing(sv_client)) {
 		return;
 	}
 
@@ -3152,7 +3152,7 @@ static void Cmd_Join_f (void)
 
 	// call the prog function for removing a client
 	// this will set the body to a dead frame, among other things
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameClientDisconnect(1);
 
 	// this is like SVC_DirectConnect.
@@ -3164,7 +3164,7 @@ static void Cmd_Join_f (void)
 	Info_Remove(&sv_client->_userinfo_ctx_, "*spectator");
 	Info_Remove(&sv_client->_userinfoshort_ctx_, "*spectator");
 
-	// like Cmd_Spawn_f()
+	// like Cmd_Spawn_f(sv_client)
 	SetUpClientEdict (sv_client, sv_client->edict);
 
 	// call the progs to get default spawn parms for the new client
@@ -3176,17 +3176,17 @@ static void Cmd_Join_f (void)
 
 	// call the spawn function
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GameClientConnect(0);
 
 	// actually spawn the player
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GamePutClientInServer(0);
 
-	MVD_PlayerReset(NUM_FOR_EDICT(sv_player) - 1);
+	MVD_PlayerReset(NUM_FOR_EDICT(sv_client->edict) - 1);
 
 	// send notification to all clients
 	sv_client->sendinfo = true;
@@ -3199,7 +3199,7 @@ Cmd_Observe_f
 Set client to spectator mode without reconnecting
 ==================
 */
-static void Cmd_Observe_f (void)
+static void Cmd_Observe_f (client_t *sv_client)
 {
 	int i;
 	int spectators, vips;
@@ -3236,7 +3236,7 @@ static void Cmd_Observe_f (void)
 
 	// call the prog function for removing a client
 	// this will set the body to a dead frame, among other things
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameClientDisconnect(0);
 
 	// this is like SVC_DirectConnect.
@@ -3248,13 +3248,13 @@ static void Cmd_Observe_f (void)
 	Info_SetStar (&sv_client->_userinfo_ctx_, "*spectator", "1");
 	Info_SetStar (&sv_client->_userinfoshort_ctx_, "*spectator", "1");
 
-	// like Cmd_Spawn_f()
+	// like Cmd_Spawn_f(sv_client)
 	SetUpClientEdict (sv_client, sv_client->edict);
 
 	// call the progs to get default spawn parms for the new client
 	PR_GameSetNewParms();
 
-	SV_SpawnSpectator ();
+	SV_SpawnSpectator (sv_client->edict);
 
 	// copy spawn parms out of the client_t
 	for (i=0 ; i<NUM_SPAWN_PARMS ; i++)
@@ -3262,15 +3262,15 @@ static void Cmd_Observe_f (void)
 
 	// call the spawn function
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GameClientConnect(1);
 
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GamePutClientInServer(1); // let mod know we put spec not player
 
-	MVD_PlayerReset(NUM_FOR_EDICT(sv_player) - 1);
+	MVD_PlayerReset(NUM_FOR_EDICT(sv_client->edict) - 1);
 
 	// send notification to all clients
 	sv_client->sendinfo = true;
@@ -3291,7 +3291,6 @@ Default on non-team games is to broadcast.
 // it's not really necessary, simple find & replace would do the job too
 
 #define qboolean qbool
-#define host_client sv_client
 #define ival value // for cvars compatibility
 
 #define VOICE_RING_SIZE 512 /*POT*/
@@ -3309,7 +3308,7 @@ struct
 	unsigned int write;
 } voice;
 
-void SV_VoiceReadPacket(void)
+static void SV_VoiceReadPacket(client_t *host_client)
 {
 	unsigned int vt = host_client->voice_target;
 	unsigned int j;
@@ -3484,7 +3483,7 @@ void SV_VoiceSendPacket(client_t *client, sizebuf_t *buf)
 	}
 }
 
-void SV_Voice_Ignore_f(void)
+static void SV_Voice_Ignore_f(client_t *host_client)
 {
 	unsigned int other;
 	int type = 0;
@@ -3519,7 +3518,7 @@ void SV_Voice_Ignore_f(void)
 	}
 }
 
-void SV_Voice_Target_f(void)
+static void SV_Voice_Target_f(client_t *host_client)
 {
 	unsigned int other;
 	char *t = Cmd_Argv(1);
@@ -3543,12 +3542,12 @@ void SV_Voice_Target_f(void)
 	}
 }
 
-void SV_Voice_MuteAll_f(void)
+static void SV_Voice_MuteAll_f(client_t *host_client)
 {
 	host_client->voice_active = false;
 }
 
-void SV_Voice_UnmuteAll_f(void)
+static void SV_Voice_UnmuteAll_f(client_t *host_client)
 {
 	host_client->voice_active = true;
 }
@@ -3556,7 +3555,7 @@ void SV_Voice_UnmuteAll_f(void)
 #endif // FTE_PEXT2_VOICECHAT
 
 #ifdef SV_HAS_CSQC
-void SV_EnableClientsCSQC(void)
+static void SV_EnableClientsCSQC(client_t *sv_client)
 {
 	int e;
 
@@ -3587,7 +3586,7 @@ void SV_EnableClientsCSQC(void)
 				sv_client->pendingcsqcbits[e] |= SENDFLAGS_USABLE;
 }
 
-void SV_DisableClientsCSQC(void)
+static void SV_DisableClientsCSQC(client_t *sv_client)
 {
 	if (!SV_CSQCActive())
 		return; // PR1 mod: CSQC was never enabled
@@ -3601,7 +3600,7 @@ void SV_DisableClientsCSQC(void)
  * This is a workaround for proxies such as QWFWD that omit extension
  * masks from the connect packet. It does not work with Qizmo.
  */
-void Cmd_PEXT_f(void)
+static void Cmd_PEXT_f(client_t *sv_client)
 {
 	int idx;
 
@@ -3616,12 +3615,12 @@ void Cmd_PEXT_f(void)
 
 	// Cmd_New_f paused signon to request these extensions. Now that we have
 	// the reply, calling it directly saves a round trip for "cmd new".
-	Cmd_New_f();
+	Cmd_New_f(sv_client);
 }
 
 #if defined(SERVERONLY) && defined(WWW_INTEGRATION)
 // { Central login
-void Cmd_Login_f(void)
+static void Cmd_Login_f(client_t *sv_client)
 {
 	extern cvar_t sv_login;
 
@@ -3653,7 +3652,7 @@ void Cmd_Login_f(void)
 	}
 }
 
-void Cmd_ChallengeResponse_f(void)
+static void Cmd_ChallengeResponse_f(client_t *sv_client)
 {
 	if (Cmd_Argc() != 2) {
 		SV_ClientPrintf2(sv_client, PRINT_HIGH, "Usage: challenge-response <response>\n");
@@ -3668,7 +3667,7 @@ void Cmd_ChallengeResponse_f(void)
 	Central_VerifyChallengeResponse(sv_client, sv_client->login_challenge, Cmd_Argv(1));
 }
 
-void Cmd_Logout_f(void)
+static void Cmd_Logout_f(client_t *sv_client)
 {
 	extern cvar_t sv_login;
 
@@ -3693,46 +3692,17 @@ void Cmd_Logout_f(void)
 // } Central login
 #endif
 
-void SV_DemoList_f(void);
-void SV_DemoListRegex_f(void);
-void SV_MVDInfo_f(void);
-void SV_LastScores_f(void);
-
-// { bans
-void SV_Cmd_Ban_f(void);
-void SV_Cmd_Banip_f(void);
-void SV_Cmd_Banremove_f(void);
-// } bans
-
-// { qtv
 void Cmd_Qtvusers_f (void);
-// }
-
-// { cheats
-void SV_God_f (void);
-void SV_Give_f (void);
-void SV_Noclip_f (void);
-void SV_Fly_f (void);
-// }
-
-#if defined(SERVERONLY) && defined(WWW_INTEGRATION)
-// { central login
-void Cmd_Login_f(void);
-void Cmd_Logout_f(void);
-void Cmd_ChallengeResponse_f(void);
-// }
-#endif
 
 typedef struct
 {
-	char	*name;
-	void	(*func) (void);
-	qbool	overrideable;
-}
-ucmd_t;
+	const char *name;
+	void (*func)(client_t *sender);
+	qbool overrideable;
+	void (*console_func)(void); // shared commands that only print to the redirect
+} ucmd_t;
 
-
-static ucmd_t ucmds[] =
+static const ucmd_t ucmds[] =
 {
 	{"new", Cmd_New_f, false},
 	{"modellist", Cmd_Modellist_f, false},
@@ -3754,7 +3724,7 @@ static ucmd_t ucmds[] =
 
 	{"setinfo", Cmd_SetInfo_f, false},
 
-	{"serverinfo", Cmd_ShowServerinfo_f, false},
+	{"serverinfo", NULL, false, Cmd_ShowServerinfo_f},
 
 	{"download", Cmd_Download_f, false},
 	{"nextdl", Cmd_NextDownload_f, false},
@@ -3770,17 +3740,17 @@ static ucmd_t ucmds[] =
 	{"snap", Cmd_NoSnap_f, false},
 	{"stopdownload", Cmd_StopDownload_f, false},
 	{"stopdl", Cmd_StopDownload_f, false},
-	{"dlist", SV_DemoList_f, false},
-	{"dlistr", SV_DemoListRegex_f, false},
-	{"dlistregex", SV_DemoListRegex_f, false},
-	{"demolist", SV_DemoList_f, false},
-	{"demolistr", SV_DemoListRegex_f, false},
-	{"demolistregex", SV_DemoListRegex_f, false},
-	{"demoinfo", SV_MVDInfo_f, false},
-	{"lastscores", SV_LastScores_f, false},
+	{"dlist", NULL, false, SV_DemoList_f},
+	{"dlistr", NULL, false, SV_DemoListRegex_f},
+	{"dlistregex", NULL, false, SV_DemoListRegex_f},
+	{"demolist", NULL, false, SV_DemoList_f},
+	{"demolistr", NULL, false, SV_DemoListRegex_f},
+	{"demolistregex", NULL, false, SV_DemoListRegex_f},
+	{"demoinfo", NULL, false, SV_MVDInfo_f},
+	{"lastscores", NULL, false, SV_LastScores_f},
 	{"minping", Cmd_MinPing_f, true},
 	{"airstep", Cmd_AirStep_f, true},
-	{"maps", Cmd_ShowMapsList_f, true},
+	{"maps", NULL, true, Cmd_ShowMapsList_f},
 	{"ban", SV_Cmd_Ban_f, true}, // internal server ban support
 	{"banip", SV_Cmd_Banip_f, true}, // internal server ban support
 	{"banrem", SV_Cmd_Banremove_f, true}, // internal server ban support
@@ -3788,7 +3758,7 @@ static ucmd_t ucmds[] =
 	{"join", Cmd_Join_f, true},
 	{"observe", Cmd_Observe_f, true},
 
-	{"qtvusers", Cmd_Qtvusers_f, true},
+	{"qtvusers", NULL, true, Cmd_Qtvusers_f},
 
 	// cheat commands
 	{"god", SV_God_f, true},
@@ -3817,83 +3787,54 @@ static ucmd_t ucmds[] =
 #endif
 
 #ifdef SV_HAS_BROADCAST
-	{"lastbroadcasts", SV_BroadcastPrintLog_f, false},
+	{"lastbroadcasts", NULL, false, SV_BroadcastPrintLog_f},
 #endif
 	{NULL, NULL}
 };
 
-static qbool SV_ExecutePRCommand (char *s)
+static qbool SV_ExecutePRCommand (client_t *client, char *s)
 {
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(client->edict);
 	if (PR1_ParseClientCmd(s))
 		return true;
 	return PR_ClientCmd();
 }
 
-static qbool sv_usercmd_from_progs;
-
-/*
-==================
-SV_ExecuteUserCommand
-==================
-*/
-static void SV_ExecuteUserCommand (char *s)
+static void SV_ExecuteUserCommand(client_t *client, char *s, qbool from_progs)
 {
-	ucmd_t *u;
+	const ucmd_t *u;
 
-	Cmd_TokenizeString (s);
-	sv_player = sv_client->edict;
-
-	// a command the progs handed back is not offered to them again
-	if (sv_usercmd_from_progs)
-	{
-		for (u=ucmds ; u->name ; u++) {
-			if (!strcmp (Cmd_Argv(0), u->name) ) {
-				u->func();
-				return;
-			}
-		}
-		Con_Printf("Bad user command: %s\n", Cmd_Argv(0));
-		return;
-	}
-
-	SV_BeginRedirect (RD_CLIENT);
-
-	for (u=ucmds ; u->name ; u++) {
-		if (!strcmp (Cmd_Argv(0), u->name) ) {
-			if (!u->overrideable) {
-				u->func();
-				goto out;
-			}
+	Cmd_TokenizeString(s);
+	for (u = ucmds; u->name; u++) {
+		if (!strcmp(Cmd_Argv(0), u->name))
 			break;
-		}
 	}
 
-	if (SV_ExecutePRCommand(s))
-		goto out;
+	// A command handed back by the game must not be offered to it again.
+	if (!from_progs && (!u->name || u->overrideable) && SV_ExecutePRCommand(client, s))
+		return;
 
-	if (u->name)
-		u->func();	
+	if (u->func)
+		u->func(client);
+	else if (u->console_func)
+		u->console_func();
 	else
 		Con_Printf("Bad user command: %s\n", Cmd_Argv(0));
-
-out:
-	SV_EndRedirect ();
 }
 
-// The clientcommand builtin: a command that the progs let through for the client.
+// The clientcommand builtin can run inside another client's command.
 void SV_ExecuteUserCommandFromProgs(client_t *client, char *s)
 {
-	client_t *old_client = sv_client;
-	edict_t *old_player = sv_player;
+	tokenizecontext_t saved;
+	int old_self = pr_global_struct->self;
+	int old_other = pr_global_struct->other;
 
-	sv_client = client;
-	sv_usercmd_from_progs = true;
-	SV_ExecuteUserCommand(s);
-	sv_usercmd_from_progs = false;
-	sv_client = old_client;
-	sv_player = old_player;
+	Cmd_SaveContext(&saved);
+	SV_ExecuteUserCommand(client, s, true);
+	Cmd_RestoreContext(&saved);
+	pr_global_struct->self = old_self;
+	pr_global_struct->other = old_other;
 }
 
 /*
@@ -4024,7 +3965,7 @@ Done before running a player command.  Clears the touch array
 */
 static byte playertouch[(MAX_EDICTS+7)/8];
 
-void SV_PreRunCmd(void)
+static void SV_PreRunCmd(void)
 {
 	memset(playertouch, 0, sizeof(playertouch));
 }
@@ -4127,20 +4068,21 @@ static void SV_SetGameWater (edict_t *ent, client_t *cl)
 
 // game code water of level 2 or more that is no liquid is a ladder; it is decided before
 // PreThink, from what the game code changed since the last move
-static qbool SV_OnGameLadder (void)
+static qbool SV_OnGameLadder (client_t *cl)
 {
-	return SV_EmulatesNQMove () && SV_PMTypeForClient (sv_client) == PM_NORMAL
-		&& sv_player->v->waterlevel != sv_client->pm_waterlevel
-		&& sv_player->v->waterlevel >= 2 && sv_player->v->watertype > CONTENTS_WATER;
+	edict_t *ent = cl->edict;
+	return SV_EmulatesNQMove () && SV_PMTypeForClient (cl) == PM_NORMAL
+		&& ent->v->waterlevel != cl->pm_waterlevel
+		&& ent->v->waterlevel >= 2 && ent->v->watertype > CONTENTS_WATER;
 }
 
 // on a ladder the game code expects the swim acceleration before PreThink, which then
 // limits the climb the player asks for
-static void SV_AccelerateOnGameLadder (usercmd_t *ucmd)
+static void SV_AccelerateOnGameLadder (client_t *cl, usercmd_t *ucmd)
 {
 	vec3_t forward, right, wishvel;
 	float speed, newspeed, wishspeed, addspeed, accelspeed;
-	float *velocity = sv_player->v->velocity;
+	float *velocity = cl->edict->v->velocity;
 	int i;
 
 	AngleVectors (ucmd->angles, forward, right, NULL);
@@ -4153,10 +4095,10 @@ static void SV_AccelerateOnGameLadder (usercmd_t *ucmd)
 		wishvel[2] += ucmd->upmove;
 
 	wishspeed = VectorLength (wishvel);
-	if (wishspeed > sv_client->maxspeed)
+	if (wishspeed > cl->maxspeed)
 	{
-		VectorScale (wishvel, sv_client->maxspeed / wishspeed, wishvel);
-		wishspeed = sv_client->maxspeed;
+		VectorScale (wishvel, cl->maxspeed / wishspeed, wishvel);
+		wishspeed = cl->maxspeed;
 	}
 	wishspeed *= 0.7;
 
@@ -4180,81 +4122,83 @@ static void SV_AccelerateOnGameLadder (usercmd_t *ucmd)
 	VectorMA (velocity, accelspeed, wishvel, velocity);
 }
 
-static void SV_CommandToEntity (usercmd_t *ucmd, qbool second_attempt)
+static void SV_CommandToEntity (client_t *cl, usercmd_t *ucmd, qbool second_attempt)
 {
+	edict_t *ent = cl->edict;
 	// copy humans' intentions to progs
-	sv_player->v->button0 = ucmd->buttons & 1;
-	sv_player->v->button2 = (ucmd->buttons & 2) >> 1;
-	sv_player->v->button1 = (ucmd->buttons & 4) >> 2;
+	ent->v->button0 = ucmd->buttons & 1;
+	ent->v->button2 = (ucmd->buttons & 2) >> 1;
+	ent->v->button1 = (ucmd->buttons & 4) >> 2;
 	if (ucmd->impulse)
-		sv_player->v->impulse = ucmd->impulse;
+		ent->v->impulse = ucmd->impulse;
 	if (fofs_movement) {
-		EdictFieldVector(sv_player, fofs_movement)[0] = ucmd->forwardmove;
-		EdictFieldVector(sv_player, fofs_movement)[1] = ucmd->sidemove;
-		EdictFieldVector(sv_player, fofs_movement)[2] = ucmd->upmove;
+		EdictFieldVector(ent, fofs_movement)[0] = ucmd->forwardmove;
+		EdictFieldVector(ent, fofs_movement)[1] = ucmd->sidemove;
+		EdictFieldVector(ent, fofs_movement)[2] = ucmd->upmove;
 	}
 	// bliP: cuff
-	if (sv_client->cuff_time > curtime)
-		sv_player->v->button0 = sv_player->v->impulse = 0;
+	if (cl->cuff_time > curtime)
+		ent->v->button0 = ent->v->impulse = 0;
 	//<-
 
 	// clamp view angles
 	ucmd->angles[PITCH] = bound(sv_minpitch.value, ucmd->angles[PITCH], sv_maxpitch.value);
-	if (!sv_player->v->fixangle && ! second_attempt)
-		VectorCopy (ucmd->angles, sv_player->v->v_angle);
+	if (!ent->v->fixangle && ! second_attempt)
+		VectorCopy (ucmd->angles, ent->v->v_angle);
 
 	// model angles
 	// show 1/3 the pitch angle and all the roll angle
-	if (sv_player->v->health > 0)
+	if (ent->v->health > 0)
 	{
-		if (!sv_player->v->fixangle)
+		if (!ent->v->fixangle)
 		{
-			sv_player->v->angles[PITCH] = -sv_player->v->v_angle[PITCH]/3;
-			sv_player->v->angles[YAW] = sv_player->v->v_angle[YAW];
+			ent->v->angles[PITCH] = -ent->v->v_angle[PITCH]/3;
+			ent->v->angles[YAW] = ent->v->v_angle[YAW];
 		}
-		sv_player->v->angles[ROLL] = 0;
+		ent->v->angles[ROLL] = 0;
 	}
 }
 
 // returns whether the player is on a game ladder, which the move has to know
-static qbool SV_PreThinkAndThink (usercmd_t *ucmd)
+static qbool SV_PreThinkAndThink (client_t *cl, usercmd_t *ucmd)
 {
+	edict_t *ent = cl->edict;
 	vec3_t	originalvel, oldvelocity;
 	float	old_teleport_time;
 	qbool	onground, ladder;
 
-	VectorCopy (sv_player->v->velocity, originalvel);
-	onground = (int) sv_player->v->flags & FL_ONGROUND;
+	VectorCopy (ent->v->velocity, originalvel);
+	onground = (int) ent->v->flags & FL_ONGROUND;
 
-	VectorCopy (sv_player->v->velocity, oldvelocity);
-	old_teleport_time = sv_player->v->teleport_time;
+	VectorCopy (ent->v->velocity, oldvelocity);
+	old_teleport_time = ent->v->teleport_time;
 
-	ladder = SV_OnGameLadder ();
+	ladder = SV_OnGameLadder (cl);
 	if (ladder)
-		SV_AccelerateOnGameLadder (ucmd);
+		SV_AccelerateOnGameLadder (cl, ucmd);
 
 	PR_GLOBAL(frametime) = sv_frametime;
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
+	pr_global_struct->self = EDICT_TO_PROG(ent);
 	PR_GameClientPreThink(0);
 
 	if (SV_EmulatesNQMove ())
 	{
-		sv_player->v->teleport_time = old_teleport_time;
+		ent->v->teleport_time = old_teleport_time;
 		// on a ladder PreThink's velocity is the climb, which the move keeps
 		if (!ladder)
-			VectorCopy (oldvelocity, sv_player->v->velocity);
+			VectorCopy (oldvelocity, ent->v->velocity);
 	}
 
-	if ( onground && originalvel[2] < 0 && sv_player->v->velocity[2] == 0 &&
-	     originalvel[0] == sv_player->v->velocity[0] &&
-	     originalvel[1] == sv_player->v->velocity[1] )
+	if ( onground && originalvel[2] < 0 && ent->v->velocity[2] == 0 &&
+	     originalvel[0] == ent->v->velocity[0] &&
+	     originalvel[1] == ent->v->velocity[1] )
 	{
 		// don't let KTeams mess with physics
-		sv_player->v->velocity[2] = originalvel[2];
+		ent->v->velocity[2] = originalvel[2];
 	}
 
-	SV_RunThink (sv_player);
+	SV_RunThink (ent);
 
 	return ladder;
 }
@@ -4451,8 +4395,7 @@ Moves any entity by a command of msec length. Called by the mod.
 */
 void SV_RunPlayerPhysics(edict_t *ent, usercmd_t *ucmd, int msec)
 {
-	client_t *old_client = sv_client, *cl;
-	edict_t *old_player = sv_player;
+	client_t *cl;
 	int old_self = pr_global_struct->self;
 	int old_other = pr_global_struct->other;
 	int step;
@@ -4491,10 +4434,8 @@ void SV_RunPlayerPhysics(edict_t *ent, usercmd_t *ucmd, int msec)
 			SV_BotBlocked(ent, offset);
 
 			// run the step again with the command the mod may have replaced
-			sv_client = cl;
-			sv_player = ent;
 			SV_ApplySafestrafe(cl, &cl->botcmd);
-			SV_CommandToEntity(&cl->botcmd, true);
+			SV_CommandToEntity(cl, &cl->botcmd, true);
 			PR_SetClientInput(&cl->botcmd, 0);
 			*ucmd = cl->botcmd;
 			ucmd->msec = step;
@@ -4522,35 +4463,25 @@ void SV_RunPlayerPhysics(edict_t *ent, usercmd_t *ucmd, int msec)
 	sv.in_player_move = false;
 	pr_global_struct->self = old_self;
 	pr_global_struct->other = old_other;
-	sv_client = old_client;
-	sv_player = old_player;
 }
 
 // the mod has the entry point: it runs the command, the move included
-static void SV_RunCmdInMod(usercmd_t *ucmd, int sequence)
+static void SV_RunCmdInMod(client_t *cl, usercmd_t *ucmd, int sequence)
 {
-	client_t *old_client;
-	edict_t *old_player;
-
-	SV_CommandToEntity(ucmd, false);
+	SV_CommandToEntity(cl, ucmd, false);
 	PR_SetClientInput(ucmd, sequence);
 
 	sv_frametime = ucmd->msec * 0.001;
 
-	if (!sv_client->spectator) {
-		SV_PreThinkAndThink(ucmd);
+	if (!cl->spectator) {
+		SV_PreThinkAndThink(cl, ucmd);
 	}
 
-	sv.run_client = sv_client;
-
-	old_client = sv_client;
-	old_player = sv_player;
+	sv.run_client = cl;
 	PR_GLOBAL(frametime) = sv_frametime;
 	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(sv_player);
-	PR_GameClientRunCommand(sv_client->spectator ? 1 : 0, sequence);
-	sv_client = old_client;
-	sv_player = old_player;
+	pr_global_struct->self = EDICT_TO_PROG(cl->edict);
+	PR_GameClientRunCommand(cl->spectator ? 1 : 0, sequence);
 
 	sv.run_client = NULL;
 }
@@ -4560,8 +4491,9 @@ static void SV_RunCmdInMod(usercmd_t *ucmd, int sequence)
 SV_RunCmd
 ===========
 */
-void SV_RunCmd (usercmd_t *ucmd, int sequence, qbool inside, qbool second_attempt) //bliP: 24/9
+static void SV_RunCmd (client_t *cl, usercmd_t *ucmd, int sequence, qbool inside, qbool second_attempt) //bliP: 24/9
 {
+	edict_t *ent = cl->edict;
 	vec3_t offset;
 	qbool ladder = false;
 	//bliP: 24/9 anti speed ->
@@ -4570,71 +4502,69 @@ void SV_RunCmd (usercmd_t *ucmd, int sequence, qbool inside, qbool second_attemp
 
 	if (!inside && (int)sv_speedcheck.value
 #ifdef USE_PR2
-		&& !sv_client->isBot
+		&& !cl->isBot
 #endif
 	)
 	{
 		/* AM101 method */
-		tmp_time = Q_rint((realtime - sv_client->last_check) * 1000); // ie. Old 'timepassed'
+		tmp_time = Q_rint((realtime - cl->last_check) * 1000); // ie. Old 'timepassed'
 		if (tmp_time)
 		{
 			if (ucmd->msec > tmp_time)
 			{
-				tmp_time += sv_client->msecs; // use accumulated msecs
+				tmp_time += cl->msecs; // use accumulated msecs
 				if (ucmd->msec > tmp_time)
 				{ // If still over...
 					ucmd->msec = tmp_time;
-					sv_client->msecs = 0;
+					cl->msecs = 0;
 				}
 				else
 				{
-					sv_client->msecs = tmp_time - ucmd->msec; // readjust to leftovers
+					cl->msecs = tmp_time - ucmd->msec; // readjust to leftovers
 				}
 			}
 			else
 			{
 				// Add up extra msecs
-				sv_client->msecs += (tmp_time - ucmd->msec);
+				cl->msecs += (tmp_time - ucmd->msec);
 			}
 		}
 
-		sv_client->last_check = realtime;
+		cl->last_check = realtime;
 
 		/* Cap it */
-		if (sv_client->msecs > 500)
-			sv_client->msecs = 500;
-		else if (sv_client->msecs < 0)
-			sv_client->msecs = 0;
+		if (cl->msecs > 500)
+			cl->msecs = 500;
+		else if (cl->msecs < 0)
+			cl->msecs = 0;
 	}
 	//<-
 
 	// Apply safestrafe before physics processing
 	if (!inside) {
-		SV_ApplySafestrafe(sv_client, ucmd);
+		SV_ApplySafestrafe(cl, ucmd);
 	}
 
 	if (!inside && !second_attempt && PR_HasClientRunCommand ())
 	{
-		SV_RunCmdInMod (ucmd, sequence);
+		SV_RunCmdInMod (cl, ucmd, sequence);
 		return;
 	}
-
-	cmd = *ucmd;
 
 	// chop up very long command
-	if (cmd.msec > 50)
+	if (ucmd->msec > 50)
 	{
-		int oldmsec;
-		oldmsec = ucmd->msec;
+		usercmd_t cmd = *ucmd;
+		int oldmsec = ucmd->msec;
 		cmd.msec = oldmsec/2;
-		SV_RunCmd (&cmd, sequence, true, second_attempt);
+		SV_RunCmd (cl, &cmd, sequence, true, second_attempt);
 		cmd.msec = oldmsec/2;
 		cmd.impulse = 0;
-		SV_RunCmd (&cmd, sequence, true, second_attempt);
+		SV_RunCmd (cl, &cmd, sequence, true, second_attempt);
 		return;
 	}
 
-	SV_CommandToEntity (ucmd, second_attempt);
+	SV_CommandToEntity (cl, ucmd, second_attempt);
 	PR_SetClientInput (ucmd, sequence);
 
 	sv_frametime = ucmd->msec * 0.001;
@@ -4642,12 +4572,12 @@ void SV_RunCmd (usercmd_t *ucmd, int sequence, qbool inside, qbool second_attemp
 		sv_frametime = 0.1;
 
 	// Don't run think function twice...
-	if (!sv_client->spectator && !second_attempt)
-		ladder = SV_PreThinkAndThink (ucmd);
+	if (!cl->spectator && !second_attempt)
+		ladder = SV_PreThinkAndThink (cl, ucmd);
 
-	SV_EntityToPmove (sv_player, sv_client, ucmd, offset);
+	SV_EntityToPmove (ent, cl, ucmd, offset);
 
-	SV_SetGameWater (sv_player, sv_client);
+	SV_SetGameWater (ent, cl);
 	if (ladder)
 		pmove.gamewater |= GAMEWATER_LADDER;
 
@@ -4657,20 +4587,20 @@ void SV_RunCmd (usercmd_t *ucmd, int sequence, qbool inside, qbool second_attemp
 #ifdef USE_PR2
 	// This is a temporary hack for Frogbots, who adjust after bumping into things
 	// Better would be to provide a way to simulate a move command, but at least this doesn't require API change
-	if (blocked && !second_attempt && sv_client->isBot && sv_player->v->blocked)
+	if (blocked && !second_attempt && cl->isBot && ent->v->blocked)
 	{
-		SV_BotBlocked (sv_player, offset);
+		SV_BotBlocked (ent, offset);
 
 		// Run the command again
-		SV_RunCmd (ucmd, sequence, false, true);
+		SV_RunCmd (cl, ucmd, sequence, false, true);
 		return;
 	}
 #endif
 
-	SV_PmoveToEntity (sv_player, sv_client, offset);
+	SV_PmoveToEntity (ent, cl, offset);
 	if (pr_nqprogs)
-		sv_player->v->flags = ((int)sv_player->v->flags & ~FL_WATERJUMP) | (pmove.waterjumptime ? FL_WATERJUMP : 0);
-	SV_LinkAndTouch (sv_player);
+		ent->v->flags = ((int)ent->v->flags & ~FL_WATERJUMP) | (pmove.waterjumptime ? FL_WATERJUMP : 0);
+	SV_LinkAndTouch (ent);
 }
 
 /*
@@ -4679,41 +4609,51 @@ SV_PostRunCmd
 ===========
 Done after running a player command.
 */
-void SV_PostRunCmd(void)
+static void SV_PostRunCmd(client_t *cl)
 {
+	edict_t *ent = cl->edict;
 	vec3_t originalvel;
 	qbool onground;
 
-	if (!sv_client->spectator)
+	if (!cl->spectator)
 	{
-		onground = (int) sv_player->v->flags & FL_ONGROUND;
+		onground = (int) ent->v->flags & FL_ONGROUND;
 		pr_global_struct->time = sv.time;
-		pr_global_struct->self = EDICT_TO_PROG(sv_player);
-		VectorCopy (sv_player->v->velocity, originalvel);
+		pr_global_struct->self = EDICT_TO_PROG(ent);
+		VectorCopy (ent->v->velocity, originalvel);
 		PR_GameClientPostThink(0);
 
-		if ( onground && originalvel[2] < 0 && sv_player->v->velocity[2] == 0
-		&& originalvel[0] == sv_player->v->velocity[0]
-		&& originalvel[1] == sv_player->v->velocity[1] ) {
+		if ( onground && originalvel[2] < 0 && ent->v->velocity[2] == 0
+		&& originalvel[0] == ent->v->velocity[0]
+		&& originalvel[1] == ent->v->velocity[1] ) {
 			// don't let KTeams mess with physics
-			sv_player->v->velocity[2] = originalvel[2];
+			ent->v->velocity[2] = originalvel[2];
 		}
 
 		if (SV_EmulatesNQMove ())
-			VectorCopy (originalvel, sv_player->v->velocity);
+			VectorCopy (originalvel, ent->v->velocity);
 
 		if (pr_nqprogs)
-			SV_RunNQNewmis ();
+			SV_RunNQNewmis (ent);
 		else
 			SV_RunNewmis ();
 	}
 	else
 	{
 		pr_global_struct->time = sv.time;
-		pr_global_struct->self = EDICT_TO_PROG(sv_player);
+		pr_global_struct->self = EDICT_TO_PROG(ent);
 		PR_GameClientPostThink(1);
 	}
 }
+
+#ifdef USE_PR2
+void SV_RunBotCmd(client_t *cl)
+{
+	SV_PreRunCmd();
+	SV_RunCmd(cl, &cl->botcmd, 0, false, false);
+	SV_PostRunCmd(cl);
+}
+#endif
 
 // SV_RotateCmd
 // Rotates client command so a high-ping player can better control direction as they exit teleporters on high-ping
@@ -4761,22 +4701,22 @@ static void SV_ExecuteClientMove(client_t* cl, usercmd_t oldest, usercmd_t oldcm
 	if (net_drop < 20) {
 		while (net_drop > 2) {
 			SV_DebugClientCommand(playernum, &lostcmd, net_drop);
-			SV_RunCmd(&lostcmd, cl->lastcmd_sequence, false, false);
+			SV_RunCmd(cl, &lostcmd, cl->lastcmd_sequence, false, false);
 			net_drop--;
 		}
 	}
 	if (net_drop > 1) {
 		SV_DebugClientCommand(playernum, &oldest, 2);
-		SV_RunCmd(&oldest, sequence - 2, false, false);
+		SV_RunCmd(cl, &oldest, sequence - 2, false, false);
 	}
 	if (net_drop > 0) {
 		SV_DebugClientCommand(playernum, &oldcmd, 1);
-		SV_RunCmd(&oldcmd, sequence - 1, false, false);
+		SV_RunCmd(cl, &oldcmd, sequence - 1, false, false);
 	}
 	SV_DebugClientCommand(playernum, &newcmd, 0);
-	SV_RunCmd(&newcmd, sequence, false, false);
+	SV_RunCmd(cl, &newcmd, sequence, false, false);
 
-	SV_PostRunCmd();
+	SV_PostRunCmd(cl);
 }
 
 #ifdef MVD_PEXT1_DEBUG_ANTILAG
@@ -4973,14 +4913,11 @@ reached; the mod fetches the event name via trap_Argv(0) and typed arg values
 via the qcrequestarg trap.
 ===================
 */
-static void SV_ReadQCRequest(qbool dispatch)
+static void SV_ReadQCRequest(client_t *cl, qbool dispatch)
 {
 	char args[8];
 	char *rname;
 	int i;
-
-	if (!sv_client)
-		return;
 
 	// qcrequest only makes sense for a game with a VM loaded
 	if (!sv_vm && !progs)
@@ -5076,12 +5013,12 @@ static void SV_ReadQCRequest(qbool dispatch)
 				int e = (short)MSG_ReadShort();
 				if (e < 0 || e >= sv.num_edicts)
 				{
-					Con_Printf("client %s sent invalid entity in qcrequest\n", sv_client->name);
+					Con_Printf("client %s sent invalid entity in qcrequest\n", cl->name);
 					// do not leave the rest of the qcrequest (args + event name)
 					// to be re-parsed as clc opcodes: mark badread so the caller
 					// drops the client at the top of the parse loop.
 					msg_badread = true;
-					sv_client->drop = true;
+					cl->drop = true;
 					return;
 				}
 				args[i] = 'e';
@@ -5123,7 +5060,7 @@ done:
 	// name via trap_Argv(0) and arg values via the qcrequestarg trap. There
 	// is no PR1 CSEv_* branch: dispatch is only true for PR2 mods, PR1 calls
 	// come with dispatch=false and return above.
-	PR2_QCRequest(sv_client->edict, qcrequest_argc);
+	PR2_QCRequest(cl->edict, qcrequest_argc);
 }
 #endif
 
@@ -5301,9 +5238,6 @@ void SV_ExecuteClientMessage (client_t *cl)
 	cl->frames[cl->netchan.outgoing_sequence & UPDATE_MASK].senttime = curtime;
 	cl->frames[cl->netchan.outgoing_sequence & UPDATE_MASK].ping_time = -1;
 
-	sv_client = cl;
-	sv_player = sv_client->edict;
-
 	seq_hash = cl->netchan.incoming_sequence;
 
 	// mark time so clients will know how much to predict
@@ -5468,7 +5402,9 @@ void SV_ExecuteClientMessage (client_t *cl)
 		case clc_stringcmd:
 			s = MSG_ReadString ();
 			s[1023] = 0;
-			SV_ExecuteUserCommand (s);
+			SV_BeginClientRedirect(cl);
+			SV_ExecuteUserCommand(cl, s, false);
+			SV_EndRedirect();
 			break;
 
 		case clc_tmove:
@@ -5476,20 +5412,20 @@ void SV_ExecuteClientMessage (client_t *cl)
 			o[1] = MSG_ReadCoord();
 			o[2] = MSG_ReadCoord();
 			// only allowed by spectators
-			if (sv_client->spectator)
+			if (cl->spectator)
 			{
-				VectorCopy(o, sv_player->v->origin);
-				SV_LinkEdict(sv_player, false);
+				VectorCopy(o, cl->edict->v->origin);
+				SV_LinkEdict(cl->edict, false);
 			}
 			break;
 
 		case clc_upload:
-			SV_NextUpload();
+			SV_NextUpload(cl);
 			break;
 
 #ifdef FTE_PEXT2_VOICECHAT
 		case clc_voicechat:
-			SV_VoiceReadPacket();
+			SV_VoiceReadPacket(cl);
 			break;
 #endif
 
@@ -5503,7 +5439,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 				// even for a client that still carries FTE_PEXT_CSQC from the
 				// PR2 map it connected on.
 				Con_DPrintf("client %s sent qcrequest but no PR2 mod handles it\n", cl->name);
-				SV_ReadQCRequest(false);
+				SV_ReadQCRequest(cl, false);
 				break;
 			}
 			// A client that never negotiated FTE_PEXT_CSQC must not reach this
@@ -5514,7 +5450,7 @@ void SV_ExecuteClientMessage (client_t *cl)
 				SV_DropClient(cl);
 				return;
 			}
-			SV_ReadQCRequest(true);
+			SV_ReadQCRequest(cl, true);
 			break;
 #endif
 		}

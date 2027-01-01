@@ -233,42 +233,32 @@ log_t	logs[MAX_LOG] =
         {NULL, "modfraglogfile", "modfrag_",  "Mod frag file logging off.\n", "modfrags", SV_ModFragLogfile_f, 0}
     };
 
-/*
-==================
-SV_SetPlayer
- 
-Sets sv_client and sv_player to the player with idnum Cmd_Argv(1)
-==================
-*/
-qbool SV_SetPlayer (void)
+static client_t *SV_PlayerByUserID(int idnum)
 {
-	client_t	*cl;
-	int			i;
-	int			idnum;
+	client_t *cl;
+	int i;
 
-	idnum = Q_atoi(Cmd_Argv(1));
-
-	// HACK: for cheat commands which comes from client rather than from server console
-	if (sv_client && sv_redirected == RD_CLIENT)
+	for (i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++)
 	{
-		idnum = sv_client->userid;
-	}
-
-	for (i=0,cl=svs.clients ; i<MAX_CLIENTS ; i++,cl++)
-	{
-		if (!cl->state)
-			continue;
-		if (cl->userid == idnum)
-		{
-			sv_client = cl;
-			sv_player = sv_client->edict;
-			return true;
-		}
+		if (cl->state != cs_free && cl->userid == idnum)
+			return cl;
 	}
 	Con_Printf ("Userid %i is not on the server\n", idnum);
-	return false;
+	return NULL;
 }
 
+// Only the server console supplies a userid. A client command targets its sender,
+// including when the game code hands it back through clientcommand.
+static client_t *SV_CheatPlayer(client_t *sender)
+{
+	if (!sv_allow_cheats)
+	{
+		Con_Printf ("Cheats are not allowed on this server\n");
+		return NULL;
+	}
+
+	return sender ? sender : SV_PlayerByUserID(Q_atoi(Cmd_Argv(1)));
+}
 
 /*
 ==================
@@ -277,45 +267,41 @@ SV_God_f
 Sets client to godmode
 ==================
 */
-void SV_God_f (void)
+void SV_God_f (client_t *sender)
 {
-	if (!sv_allow_cheats)
-	{
-		Con_Printf ("Cheats are not allowed on this server\n");
-		return;
-	}
+	client_t *cl = SV_CheatPlayer(sender);
+	edict_t *player;
 
-	if (!SV_SetPlayer ())
+	if (!cl)
 		return;
+	player = cl->edict;
 
-	sv_player->v->flags = (int)sv_player->v->flags ^ FL_GODMODE;
-	if (!((int)sv_player->v->flags & FL_GODMODE) )
-		SV_ClientPrintf (sv_client, PRINT_HIGH, "godmode OFF\n");
+	player->v->flags = (int)player->v->flags ^ FL_GODMODE;
+	if (!((int)player->v->flags & FL_GODMODE) )
+		SV_ClientPrintf (cl, PRINT_HIGH, "godmode OFF\n");
 	else
-		SV_ClientPrintf (sv_client, PRINT_HIGH, "godmode ON\n");
+		SV_ClientPrintf (cl, PRINT_HIGH, "godmode ON\n");
 }
 
 
-void SV_Noclip_f (void)
+void SV_Noclip_f (client_t *sender)
 {
-	if (!sv_allow_cheats)
-	{
-		Con_Printf ("Cheats are not allowed on this server\n");
-		return;
-	}
+	client_t *cl = SV_CheatPlayer(sender);
+	edict_t *player;
 
-	if (!SV_SetPlayer ())
+	if (!cl)
 		return;
+	player = cl->edict;
 
-	if (sv_player->v->movetype != MOVETYPE_NOCLIP)
+	if (player->v->movetype != MOVETYPE_NOCLIP)
 	{
-		sv_player->v->movetype = MOVETYPE_NOCLIP;
-		SV_ClientPrintf (sv_client, PRINT_HIGH, "noclip ON\n");
+		player->v->movetype = MOVETYPE_NOCLIP;
+		SV_ClientPrintf (cl, PRINT_HIGH, "noclip ON\n");
 	}
 	else
 	{
-		sv_player->v->movetype = MOVETYPE_WALK;
-		SV_ClientPrintf (sv_client, PRINT_HIGH, "noclip OFF\n");
+		player->v->movetype = MOVETYPE_WALK;
+		SV_ClientPrintf (cl, PRINT_HIGH, "noclip OFF\n");
 	}
 }
 
@@ -325,22 +311,18 @@ void SV_Noclip_f (void)
 SV_Give_f
 ==================
 */
-void SV_Give_f (void)
+void SV_Give_f (client_t *sender)
 {
+	client_t *cl = SV_CheatPlayer(sender);
+	edict_t *player;
 	char	*t;
 	int		v, cnt;
 
-	if (!sv_allow_cheats)
-	{
-		Con_Printf ("Cheats are not allowed on this server\n");
+	if (!cl)
 		return;
-	}
+	player = cl->edict;
 
-	if (!SV_SetPlayer ())
-		return;
-
-	// HACK: for cheat commands which comes from client rather than from server console
-	cnt = (sv_redirected == RD_CLIENT ? 1 : 2);
+	cnt = sender ? 1 : 2;
 
 	t = Cmd_Argv(cnt++);
 	v = Q_atoi (Cmd_Argv(cnt++));
@@ -355,52 +337,70 @@ void SV_Give_f (void)
 	case '7':
 	case '8':
 	case '9':
-		sv_player->v->items = (int)sv_player->v->items | IT_SHOTGUN<< (t[0] - '2');
+		player->v->items = (int)player->v->items | IT_SHOTGUN<< (t[0] - '2');
 		break;
 
 	case 's':
-		sv_player->v->ammo_shells = v;
+		player->v->ammo_shells = v;
 		break;
 	case 'n':
-		sv_player->v->ammo_nails = v;
+		player->v->ammo_nails = v;
 		break;
 	case 'r':
-		sv_player->v->ammo_rockets = v;
+		player->v->ammo_rockets = v;
 		break;
 	case 'h':
-		sv_player->v->health = v;
+		player->v->health = v;
 		break;
 	case 'c':
-		sv_player->v->ammo_cells = v;
+		player->v->ammo_cells = v;
 		break;
 	}
 }
 
-void SV_Fly_f (void)
+void SV_Fly_f (client_t *sender)
 {
-	if (!sv_allow_cheats)
-	{
-		Con_Printf ("Cheats are not allowed on this server\n");
-		return;
-	}
+	client_t *cl = SV_CheatPlayer(sender);
+	edict_t *player;
 
-	if (!SV_SetPlayer ())
+	if (!cl)
 		return;
+	player = cl->edict;
 
-	if (sv_player->v->solid != SOLID_SLIDEBOX)
+	if (player->v->solid != SOLID_SLIDEBOX)
 		return;		// dead don't fly
 
-	if (sv_player->v->movetype != MOVETYPE_FLY)
+	if (player->v->movetype != MOVETYPE_FLY)
 	{
-		sv_player->v->movetype = MOVETYPE_FLY;
-		SV_ClientPrintf (sv_client, PRINT_HIGH, "flymode ON\n");
+		player->v->movetype = MOVETYPE_FLY;
+		SV_ClientPrintf (cl, PRINT_HIGH, "flymode ON\n");
 	}
 	else
 	{
-		sv_player->v->movetype = MOVETYPE_WALK;
-		SV_ClientPrintf (sv_client, PRINT_HIGH, "flymode OFF\n");
+		player->v->movetype = MOVETYPE_WALK;
+		SV_ClientPrintf (cl, PRINT_HIGH, "flymode OFF\n");
 	}
 }
+
+#ifdef SERVERONLY
+static void SV_ConGod_f(void)
+{
+	SV_God_f(Cmd_Argc() == 1 ? SV_RedirectClient() : NULL);
+}
+
+static void SV_ConGive_f(void)
+{
+	// A mod can run "give 3" or "give h 77" while handling a client command.
+	qbool has_userid = Cmd_Argc() >= 3 && isdigit((unsigned char)Cmd_Argv(1)[0]);
+
+	SV_Give_f(has_userid ? NULL : SV_RedirectClient());
+}
+
+static void SV_ConNoclip_f(void)
+{
+	SV_Noclip_f(Cmd_Argc() == 1 ? SV_RedirectClient() : NULL);
+}
+#endif
 
 /*
 ======================
@@ -1584,6 +1584,7 @@ Examine a users info strings
 */
 void SV_User_f (void)
 {
+	client_t *cl;
 	char info[MAX_EXT_INFO_STRING];
 
 	if (Cmd_Argc() != 2)
@@ -1592,10 +1593,11 @@ void SV_User_f (void)
 		return;
 	}
 
-	if (!SV_SetPlayer ())
+	cl = SV_PlayerByUserID(Q_atoi(Cmd_Argv(1)));
+	if (!cl)
 		return;
 
-	Info_ReverseConvert(&sv_client->_userinfo_ctx_, info, sizeof(info));
+	Info_ReverseConvert(&cl->_userinfo_ctx_, info, sizeof(info));
 	Info_Print(info);
 	Con_DPrintf ("[%d/%d]\n", strlen(info), sizeof(info));
 }
@@ -1947,9 +1949,9 @@ void SV_InitOperatorCommands (void)
 #endif
 
 #ifdef SERVERONLY
-	Cmd_AddCommand ("god", SV_God_f);
-	Cmd_AddCommand ("give", SV_Give_f);
-	Cmd_AddCommand ("noclip", SV_Noclip_f);
+	Cmd_AddCommand ("god", SV_ConGod_f);
+	Cmd_AddCommand ("give", SV_ConGive_f);
+	Cmd_AddCommand ("noclip", SV_ConNoclip_f);
 #endif
 
 	Cmd_AddCommand ("localinfo", SV_Localinfo_f);

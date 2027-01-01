@@ -81,7 +81,7 @@
 // the broadcast update lock.
 #define BROADCAST_DEFAULT_LOCK_TIMEOUT 5000
 
-qbool SV_Broadcast(char *message);
+qbool SV_Broadcast(client_t *sender, char *message);
 void SVC_Broadcast(void);
 void SV_BroadcastEnabledOnChange(cvar_t *cvar, char *value, qbool *cancel);
 void SV_BroadcastInit(void);

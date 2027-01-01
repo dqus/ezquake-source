@@ -222,6 +222,7 @@ transition to another level
 static void SV_SaveSpawnparms (void)
 {
 	int i, j;
+	client_t *cl;
 
 	if (!sv.state)
 		return;		// no progs loaded yet
@@ -229,19 +230,19 @@ static void SV_SaveSpawnparms (void)
 	// serverflags is the only game related thing maintained
 	svs.serverflags = PR_GLOBAL(serverflags);
 
-	for (i=0, sv_client = svs.clients ; i<MAX_CLIENTS ; i++, sv_client++)
+	for (i=0, cl = svs.clients ; i<MAX_CLIENTS ; i++, cl++)
 	{
-		if (sv_client->state != cs_spawned)
+		if (cl->state != cs_spawned)
 			continue;
 
 		// needs to reconnect
-		sv_client->state = cs_connected;
+		cl->state = cs_connected;
 
 		// call the progs to get default spawn parms for the new client
-		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
+		pr_global_struct->self = EDICT_TO_PROG(cl->edict);
 		PR_GameSetChangeParms();
 		for (j=0 ; j<NUM_SPAWN_PARMS ; j++)
-			sv_client->spawn_parms[j] = (&PR_GLOBAL(parm1))[j];
+			cl->spawn_parms[j] = (&PR_GLOBAL(parm1))[j];
 	}
 }
 
@@ -425,7 +426,6 @@ void SV_ShutdownGame(void)
 #endif
 
 	sv.game_edicts = NULL;
-	sv_player = NULL;
 	for (i = 0; i < MAX_CLIENTS; i++)
 	{
 		SV_ClearEntityHistory(&svs.clients[i]);

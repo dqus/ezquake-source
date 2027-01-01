@@ -365,7 +365,7 @@ static void SV_BroadcastQueryMaster(socket_t sock, netadr_t *naddr, netadr_t *se
 	}
 }
 
-qbool SV_Broadcast(char *message)
+qbool SV_Broadcast(client_t *sender, char *message)
 {
 	extern cvar_t sv_broadcast_enabled;
 	broadcast_packet_t *job;
@@ -376,46 +376,46 @@ qbool SV_Broadcast(char *message)
 
 	if (!sv_broadcast_enabled.value)
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "Broadcasting is not enabled on this server\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "Broadcasting is not enabled on this server\n");
 		return false;
 	}
 
 	if (GameStarted())
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "Broadcasting is not available during games\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "Broadcasting is not available during games\n");
 		return false;
 	}
 
 	if (!Sys_MutexTryLockWithTimeout(&server_list_lock, BROADCAST_SERVER_LIST_LOCK_TIMEOUT))
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "Failed to acquire server list lock\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "Failed to acquire server list lock\n");
 		return false;
 	}
 	count = server_list_count;
 	Sys_MutexUnlock(&server_list_lock);
 	if (!count)
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "No broadcast servers configured\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "No broadcast servers configured\n");
 		return false;
 	}
 
 	if (!Sys_MutexTryLockWithTimeout(&broadcast_lock, BROADCAST_DEFAULT_LOCK_TIMEOUT))
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "Failed to acquire broadcast lock\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "Failed to acquire broadcast lock\n");
 		return false;
 	}
 	elapsed = Sys_DoubleTime() - last_broadcast;
 	if (elapsed < BROADCAST_MESSAGE_INTERVAL - 1)
 	{
 		Sys_MutexUnlock(&broadcast_lock);
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "Wait %d seconds before broadcasting again\n",
+		SV_ClientPrintf(sender, PRINT_HIGH, "Wait %d seconds before broadcasting again\n",
 			(int)(BROADCAST_MESSAGE_INTERVAL - elapsed));
 		return false;
 	}
 
 	if (broadcast_in_progress)
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "A broadcast is already in progress\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "A broadcast is already in progress\n");
 		Sys_MutexUnlock(&broadcast_lock);
 		return false;
 	}
@@ -440,7 +440,7 @@ qbool SV_Broadcast(char *message)
 		"\\players\\%d"
 		"\\maxplayers\\%d"
 		"\\message\\%s\n",
-		Cvar_String("hostport"), NET_UDPSVPort(), sv_client->name,
+		Cvar_String("hostport"), NET_UDPSVPort(), sender->name,
 		players, (int)maxclients.value, message);
 	if (written < 0 || written >= sizeof(job->packet) - 4)
 	{
@@ -454,7 +454,7 @@ qbool SV_Broadcast(char *message)
 
 	if (Sys_CreateDetachedThread(SV_BroadcastSend, job))
 	{
-		SV_ClientPrintf(sv_client, PRINT_HIGH, "Unable to start broadcast thread\n");
+		SV_ClientPrintf(sender, PRINT_HIGH, "Unable to start broadcast thread\n");
 		Q_free(job);
 		Sys_MutexLock(&broadcast_lock);
 		broadcast_in_progress = false;

@@ -781,11 +781,13 @@ void PF2_readcmd(char *str, char *buf, int sizebuff)
 	extern char outputbuf[];
 	extern 	redirect_t sv_redirected;
 	redirect_t old;
+	client_t *recipient;
 
 	Cbuf_ExecuteEx(&cbuf_server);
 	Cbuf_AddTextEx(&cbuf_server, str);
 
 	old = sv_redirected;
+	recipient = SV_RedirectClient();
 
 	if (old != RD_NONE)
 		SV_EndRedirect();
@@ -797,7 +799,9 @@ void PF2_readcmd(char *str, char *buf, int sizebuff)
 
 	SV_EndRedirect();
 
-	if (old != RD_NONE)
+	if (recipient)
+		SV_BeginClientRedirect(recipient);
+	else if (old != RD_NONE)
 		SV_BeginRedirect(old);
 
 }
@@ -2442,7 +2446,7 @@ int PF2_Add_Bot(char *name, int bottomcolor, int topcolor, char *skin)
 	val = PR2_GetEdictFieldValue( ent, "gravity" ); // FIXME: do it similar to maxspeed
 	if ( val )
 		val->_float = 1.0;
-	sv_client->maxspeed = sv_maxspeed.value;
+	newcl->maxspeed = sv_maxspeed.value;
 
 	if (fofs_maxspeed)
 		EdictFieldFloat(ent, fofs_maxspeed) = sv_maxspeed.value;

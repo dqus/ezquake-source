@@ -908,9 +908,6 @@ extern	server_static_t	svs;	// persistant server info
 extern	server_t	sv;	// local server
 extern	demo_t		demo;	// server demo struct
 
-extern	client_t	*sv_client;
-extern	edict_t		*sv_player;
-
 #define	MODEL_NAME_LEN	6
 extern	char		localmodels[MAX_MODELS][MODEL_NAME_LEN]; // inline model names for precache
 //extern	char		localinfo[MAX_LOCALINFO_STRING+1];
@@ -1063,7 +1060,7 @@ qbool SV_RunThink (edict_t *ent);
 void SV_Physics_Toss (edict_t *ent);
 void SV_RunNewmis (void);
 void SV_RunPlayerPhysics (edict_t *ent, usercmd_t *ucmd, int msec);
-void SV_RunNQNewmis (void);
+void SV_RunNQNewmis (edict_t *player);
 void SV_Impact (edict_t *e1, edict_t *e2);
 void SV_SetMoveVars(void);
 #ifdef USE_PR2
@@ -1075,6 +1072,8 @@ void SV_RunBots(void);
 //
 typedef enum {RD_NONE, RD_CLIENT, RD_PACKET, RD_MOD} redirect_t;
 void SV_BeginRedirect (redirect_t rd);
+void SV_BeginClientRedirect(client_t *client);
+client_t *SV_RedirectClient(void);
 void SV_EndRedirect (void);
 qbool SV_AddToRedirect(char *msg);
 
@@ -1123,10 +1122,23 @@ void SV_FindModelNumbers (void);
 
 
 //
+// Commands dispatched for a specific client.
+void SV_God_f(client_t *sender);
+void SV_Give_f(client_t *sender);
+void SV_Noclip_f(client_t *sender);
+void SV_Fly_f(client_t *sender);
+void SV_Cmd_Ban_f(client_t *sender);
+void SV_Cmd_Banip_f(client_t *sender);
+void SV_Cmd_Banremove_f(client_t *sender);
+
+//
 // sv_user.c
 //
 qbool SV_CheckClientMapSupport(client_t *client);
 void SV_ExecuteClientMessage (client_t *cl);
+#ifdef USE_PR2
+void SV_RunBotCmd(client_t *cl);
+#endif
 void SV_ExecuteUserCommandFromProgs(client_t *client, char *s);
 void SV_UserInit (void);
 void SV_TogglePause (const char *msg, int bit);

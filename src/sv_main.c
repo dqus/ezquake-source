@@ -42,8 +42,6 @@ double      realtime;			// affected by pause, you should not use it unless it so
 
 int		current_skill;			// for entity spawnflags checking
 
-client_t	*sv_client;			// current client
-
 char		master_rcon_password[128] = "";	//bliP: password for remote server commands
 
 cvar_t	sv_mintic = {"sv_mintic","0.013"};	// bound the size of the
@@ -2909,7 +2907,7 @@ void SV_CleanBansIPList (void)
 	}
 }
 
-void SV_Cmd_Ban_f(void)
+void SV_Cmd_Ban_f(client_t *sender)
 {
 	edict_t	*ent;
 	eval_t *val;
@@ -2922,7 +2920,7 @@ void SV_Cmd_Ban_f(void)
 	char		reason[80] = "", arg2[32], arg2c[sizeof(arg2)], *s;
 
 	// set up the edict
-	ent = sv_client->edict;
+	ent = sender->edict;
 
 // ============
 // get ADMIN rights from MOD via "mod_admin" field, mod MUST export such field if wanna server ban support
@@ -3007,7 +3005,7 @@ void SV_Cmd_Ban_f(void)
 	Con_Printf ("Couldn't find user %s\n", Cmd_Argv(1));
 }
 
-void SV_Cmd_Banip_f(void)
+void SV_Cmd_Banip_f(client_t *sender)
 {
 	edict_t	*ent;
 	eval_t *val;
@@ -3017,7 +3015,7 @@ void SV_Cmd_Banip_f(void)
 	char		arg2[32], arg2c[sizeof(arg2)];
 
 	// set up the edict
-	ent = sv_client->edict;
+	ent = sender->edict;
 
 // ============
 // get ADMIN rights from MOD via "mod_admin" field, mod MUST export such field if wanna server ban support
@@ -3073,14 +3071,14 @@ void SV_Cmd_Banip_f(void)
 	Cbuf_AddText("writeip\n");
 }
 
-void SV_Cmd_Banremove_f(void)
+void SV_Cmd_Banremove_f(client_t *sender)
 {
 	edict_t	*ent;
 	eval_t *val;
 	int		id;
 
 	// set up the edict
-	ent = sv_client->edict;
+	ent = sender->edict;
 
 // ============
 // get ADMIN rights from MOD via "mod_admin" field, mod MUST export such field if wanna server ban support

@@ -43,6 +43,7 @@ char	outputbuf[OUTPUTBUF_SIZE];
 
 redirect_t	sv_redirected;
 static int	sv_redirectbufcount;
+static client_t *sv_redirect_client;
 
 qbool SV_SkipCommsBotMessage(client_t* client);
 extern cvar_t sv_phs, sv_reliable_sound;
@@ -69,9 +70,9 @@ void SV_FlushRedirect (void)
 	}
 	else if (sv_redirected == RD_CLIENT && sv_redirectbufcount < MAX_REDIRECTMESSAGES)
 	{
-		ClientReliableWrite_Begin (sv_client, svc_print, strlen(outputbuf)+3);
-		ClientReliableWrite_Byte (sv_client, PRINT_HIGH);
-		ClientReliableWrite_String (sv_client, outputbuf);
+		ClientReliableWrite_Begin (sv_redirect_client, svc_print, strlen(outputbuf)+3);
+		ClientReliableWrite_Byte (sv_redirect_client, PRINT_HIGH);
+		ClientReliableWrite_String (sv_redirect_client, outputbuf);
 		sv_redirectbufcount++;
 	}
 	else if (sv_redirected == RD_MOD)
@@ -111,13 +112,25 @@ void SV_BeginRedirect (redirect_t rd)
 	sv_redirected = rd;
 	outputbuf[0] = 0;
 	sv_redirectbufcount = 0;
+}
 
+// A nested command can act on a different client without changing the reply address.
+void SV_BeginClientRedirect(client_t *client)
+{
+	sv_redirect_client = client;
+	SV_BeginRedirect(RD_CLIENT);
+}
+
+client_t *SV_RedirectClient(void)
+{
+	return sv_redirected == RD_CLIENT ? sv_redirect_client : NULL;
 }
 
 void SV_EndRedirect (void)
 {
 	SV_FlushRedirect ();
 	sv_redirected = RD_NONE;
+	sv_redirect_client = NULL;
 }
 
 qbool SV_AddToRedirect(char *msg)
@@ -1875,29 +1888,29 @@ SV_UpdateToReliableMessages
 static void SV_UpdateToReliableMessages (void)
 {
 	int i, j;
-	client_t *client;
+	client_t *cl, *client;
 	edict_t *ent;
 
 	// check for changes to be sent over the reliable streams to all clients
-	for (i=0, sv_client = svs.clients ; i<MAX_CLIENTS ; i++, sv_client++)
+	for (i=0, cl = svs.clients ; i<MAX_CLIENTS ; i++, cl++)
 	{
 		/* Keep connection-time sendinfo pending until the client is spawned.
 		 * Free/zombie states are deferred roster-removal notifications. */
-		if (sv_client->sendinfo
-			&& (sv_client->state == cs_free
-				|| sv_client->state == cs_zombie
-				|| sv_client->state == cs_spawned))
+		if (cl->sendinfo
+			&& (cl->state == cs_free
+				|| cl->state == cs_zombie
+				|| cl->state == cs_spawned))
 		{
-			sv_client->sendinfo = false;
-			SV_QueueFullClientUpdate (sv_client);
+			cl->sendinfo = false;
+			SV_QueueFullClientUpdate (cl);
 		}
 
-		if (sv_client->state != cs_spawned)
+		if (cl->state != cs_spawned)
 			continue;
 
-		ent = sv_client->edict;
+		ent = cl->edict;
 
-		if (sv_client->old_frags != (int)ent->v->frags)
+		if (cl->old_frags != (int)ent->v->frags)
 		{
 			for (j=0, client = svs.clients ; j<MAX_CLIENTS ; j++, client++)
 			{
@@ -1918,42 +1931,42 @@ static void SV_UpdateToReliableMessages (void)
 				}
 			}
 
-			sv_client->old_frags = (int) ent->v->frags;
+			cl->old_frags = (int) ent->v->frags;
 		}
 
 		// maxspeed/entgravity changes
-		if (fofs_gravity && sv_client->entgravity != SV_EntGravity(ent))
+		if (fofs_gravity && cl->entgravity != SV_EntGravity(ent))
 		{
-			sv_client->entgravity = SV_EntGravity(ent);
-			ClientReliableWrite_Begin(sv_client, svc_entgravity, 5);
-			ClientReliableWrite_Float(sv_client, sv_client->entgravity);
+			cl->entgravity = SV_EntGravity(ent);
+			ClientReliableWrite_Begin(cl, svc_entgravity, 5);
+			ClientReliableWrite_Float(cl, cl->entgravity);
 			if (sv.mvdrecording)
 			{
 				if (MVDWrite_Begin(dem_single, i, 5))
 				{
 					MVD_MSG_WriteByte(svc_entgravity);
-					MVD_MSG_WriteFloat(sv_client->entgravity);
+					MVD_MSG_WriteFloat(cl->entgravity);
 				}
 			}
 		}
 
-		if (fofs_maxspeed && sv_client->maxspeed != EdictFieldFloat(ent, fofs_maxspeed))
+		if (fofs_maxspeed && cl->maxspeed != EdictFieldFloat(ent, fofs_maxspeed))
 		{
-			sv_client->maxspeed = EdictFieldFloat(ent, fofs_maxspeed);
-			ClientReliableWrite_Begin(sv_client, svc_maxspeed, 5);
-			ClientReliableWrite_Float(sv_client, sv_client->maxspeed);
+			cl->maxspeed = EdictFieldFloat(ent, fofs_maxspeed);
+			ClientReliableWrite_Begin(cl, svc_maxspeed, 5);
+			ClientReliableWrite_Float(cl, cl->maxspeed);
 			if (sv.mvdrecording)
 			{
 				if (MVDWrite_Begin(dem_single, i, 5))
 				{
 					MVD_MSG_WriteByte(svc_maxspeed);
-					MVD_MSG_WriteFloat(sv_client->maxspeed);
+					MVD_MSG_WriteFloat(cl->maxspeed);
 				}
 			}
 		}
 
 		// queued serverinfo keys, as many as fit without back buffers
-		while (SV_SendQueuedServerinfoKey (sv_client))
+		while (SV_SendQueuedServerinfoKey (cl))
 			;
 	}
 
