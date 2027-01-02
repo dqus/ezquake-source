@@ -36,6 +36,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #endif
 #include <SDL3/SDL.h>
 #include "quakedef.h"
+#ifndef CLIENTONLY
+#include "server.h"
+#endif
 #include "fs.h"
 #include "gl_model.h"
 #include "rulesets.h"
@@ -463,6 +466,10 @@ void SYSINFO_Init(void)
 
 void Host_Abort (void)
 {
+#ifndef CLIENTONLY
+	// A CSQC error can unwind a client command while the listen server stays up.
+	sv.command_sender = NULL;
+#endif
 	// A command run by cfg_load may abort before it releases the staged config.
 	if (cbuf_main.text_buf && cbuf_main.maxsize < CBUF_MAIN_SIZE) {
 		cbuf_main.maxsize = CBUF_MAIN_SIZE;

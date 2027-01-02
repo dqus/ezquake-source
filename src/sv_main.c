@@ -511,6 +511,7 @@ void SV_DropClient(client_t* drop)
 	{
 		// call the prog function for removing a client
 		// this will set the body to a dead frame, among other things
+		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(drop->edict);
 		PR_GameClientDisconnect(drop->spectator);
 	}
@@ -1531,10 +1532,16 @@ qbool CheckReConnect( netadr_t adr, int qport )
 				case cs_preconnected:
 				case cs_connected:
 				case cs_spawned:
+				{
+					client_t *previous = sv.command_sender;
 
+					// The reconnecting client initiated this disconnect.
+					sv.command_sender = cl;
 					SV_DropClient (cl);
+					sv.command_sender = previous;
 					SV_ClearReliable (cl);	// don't send the disconnect
 					break;
+				}
 
 				default:
 					return false; // unknown state, should not be the case.
@@ -1637,7 +1644,7 @@ static void SVC_DirectConnect (void)
 	int clients, spectators, vips;
 	int qport, i, edictnum;
 
-	client_t *newcl;
+	client_t *newcl, *previous;
 
 	char userinfo[1024];
 	char *s;
@@ -1814,7 +1821,6 @@ static void SVC_DirectConnect (void)
 	memset(&newcl->safestrafe, 0, sizeof(newcl->safestrafe));
 
 	//bliP: init
-	newcl->spec_print = (int)sv_specprint.value;
 	newcl->logincount = 0;
 	//<-
 
@@ -1823,7 +1829,10 @@ static void SVC_DirectConnect (void)
 #endif
 
 	// call the progs to get default spawn parms for the new client
+	previous = sv.command_sender;
+	sv.command_sender = newcl;
 	PR_GameSetNewParms();
+	sv.command_sender = previous;
 
 	for (i=0 ; i<NUM_SPAWN_PARMS ; i++)
 		newcl->spawn_parms[i] = (&PR_GLOBAL(parm1))[i];
@@ -2012,6 +2021,35 @@ void SV_Admin_f (void)
 }
 // <-- QW262
 
+static client_t *SV_ClientByAddress(netadr_t address)
+{
+	int i;
+	client_t *cl;
+
+	for (i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++)
+	{
+		if (cl->state < cs_preconnected)
+			continue;
+#ifdef USE_PR2
+		if (cl->isBot)
+			continue;
+#endif
+		if (NET_CompareAdr(cl->netchan.remote_address, address))
+			return cl;
+	}
+
+	return NULL;
+}
+
+static void SV_ExecuteRconCommand(client_t *sender, char *text)
+{
+	client_t *previous = sv.command_sender;
+
+	sv.command_sender = sender;
+	Cmd_ExecuteString(text);
+	sv.command_sender = previous;
+}
+
 /*
 ===============
 SVC_RemoteCommand
@@ -2113,24 +2151,11 @@ static void SVC_RemoteCommand (char *remote_command)
 
 	//find player name if rcon came from someone on server
 	plain[0] = '\0';
-	for (i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++)
+	cl = SV_ClientByAddress(net_from);
+	if (cl)
 	{
-		if (cl->state == cs_free)
-			continue;
-#ifdef USE_PR2
-		if (cl->isBot)
-			continue;
-#endif
-		if (!NET_CompareBaseAdr(net_from, cl->netchan.remote_address))
-			continue;
-		if (cl->netchan.remote_address.port != net_from.port)
-			continue;
-
 		strlcpy(plain, cl->name, sizeof(plain));
 		Q_normalizetext(plain);
-
-		// we found what we need
-		break;
 	}
 
 	if (do_cmd)
@@ -2162,7 +2187,7 @@ static void SVC_RemoteCommand (char *remote_command)
 			strlcat(str, " ", sizeof(str));
 		}
 
-		Cmd_ExecuteString(str);
+		SV_ExecuteRconCommand(cl, str);
 	}
 	else
 	{
@@ -4354,8 +4379,7 @@ void SV_ExtractFromUserinfo (client_t *cl, qbool namechanged)
 
 	//spectator print
 	val = Info_Get(&cl->_userinfo_ctx_, "sp");
-	if (val[0])
-		cl->spec_print = Q_atoi(val);
+	cl->spec_print = val[0] ? Q_atoi(val) : (int)sv_specprint.value;
 }
 
 

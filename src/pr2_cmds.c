@@ -359,10 +359,7 @@ void PF2_sprint(int entnum, int level, char *s, int flags)
 	{
 		for (i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++)
 		{
-			if (!cl->state || !cl->spectator)
-				continue;
-
-			if ((cl->spec_track == entnum) && (cl->spec_print & SPECPRINT_SPRINT))
+			if (SV_SpectatorWantsPrint(cl, entnum, SPECPRINT_SPRINT))
 			{
 				if (flags & SPRINT_IGNOREINDEMO)
 					SV_ClientPrintf2 (cl, level, "%s", s); // this does't go to mvd demo
@@ -395,6 +392,8 @@ void PF2_centerprint(int entnum, char *s)
 	}
 
 	cl = &svs.clients[entnum - 1];
+	if (cl->state < cs_preconnected)
+		return;
 
 	ClientReliableWrite_Begin(cl, svc_centerprint, 2 + strlen(s));
 	ClientReliableWrite_String(cl, s);
@@ -413,10 +412,7 @@ void PF2_centerprint(int entnum, char *s)
 	{
 		for (i = 0, spec = svs.clients; i < MAX_CLIENTS; i++, spec++)
 		{
-			if (!cl->state || !spec->spectator)
-				continue;
-
-			if ((spec->spec_track == entnum) && (cl->spec_print & SPECPRINT_CENTERPRINT))
+			if (SV_SpectatorWantsPrint(spec, entnum, SPECPRINT_CENTERPRINT))
 			{
 				ClientReliableWrite_Begin (spec, svc_centerprint, 2 + strlen(s));
 				ClientReliableWrite_String (spec, s);
@@ -701,6 +697,8 @@ void PF2_stuffcmd(int entnum, char *str, int flags)
 
 
 	cl = &svs.clients[entnum - 1];
+	if (cl->state < cs_preconnected)
+		return;
 	if (!strncmp(str, "disconnect\n", MAX_STUFFTEXT))
 	{
 		// so long and thanks for all the fish
@@ -735,10 +733,7 @@ void PF2_stuffcmd(int entnum, char *str, int flags)
 		{
 			for (j = 0, spec = svs.clients; j < MAX_CLIENTS; j++, spec++)
 			{
-				if (!cl->state || !spec->spectator)
-					continue;
-
-				if ((spec->spec_track == entnum) && (cl->spec_print & SPECPRINT_STUFFCMD))
+				if (SV_SpectatorWantsPrint(spec, entnum, SPECPRINT_STUFFCMD))
 				{
 					ClientReliableWrite_Begin (spec, svc_stufftext, 2+strlen(buf));
 					ClientReliableWrite_String (spec, buf);
@@ -2679,6 +2674,7 @@ void PF2_setpause(int pause)
 void PF2_SetUserInfo(int entnum, char *k, char *v, int flags)
 {
 	client_t *cl;
+	sv_cmd_context_t saved;
 	char   key[MAX_KEY_STRING];
 	char   value[MAX_KEY_STRING];
 	char   s[MAX_KEY_STRING * 4];
@@ -2703,13 +2699,11 @@ void PF2_SetUserInfo(int entnum, char *k, char *v, int flags)
 		return;
 	}
 
-	// tokenize
-
 	snprintf( s, sizeof(s), "PF2_SetUserInfo \"%-.*s\" \"%-.*s\"", (int)sizeof(key), k, (int)sizeof(value), v );
 
-	Cmd_TokenizeString( s );
+	SV_SaveCommandContext(&saved);
+	Cmd_TokenizeString(s);
 
-	// well, PR2_UserInfoChanged() may call PF2_SetUserInfo() again, so we better save thouse
 	strlcpy( key, Cmd_Argv(1), sizeof(key) );
 	strlcpy( value, Cmd_Argv(2), sizeof(value) );
 
@@ -2719,7 +2713,7 @@ void PF2_SetUserInfo(int entnum, char *k, char *v, int flags)
 		pr_global_struct->self = EDICT_TO_PROG(cl->edict);
 
 		if (PR2_UserInfoChanged(0))
-			return;
+			goto done;
 	}
 
 	if ( flags & SETUSERINFO_STAR )
@@ -2748,6 +2742,9 @@ void PF2_SetUserInfo(int entnum, char *k, char *v, int flags)
 			break;
 		}
 	}
+
+done:
+	SV_RestoreCommandContext(&saved);
 }
 
 void PF2_VisibleTo(int viewer, int first, int len, byte *visible)

@@ -157,7 +157,8 @@ typedef struct
 
 	qbool		mod_runs_commands;	// set by the mod with EnableRunClientCommand
 	qbool		in_player_move;		// the state in pmove is in use, no other move can start
-	struct client_s	*run_client;	// whose command the mod is running, NULL when none
+	struct client_s	*run_client;	// whose movement command the mod is running
+	struct client_s	*command_sender; // sender of the current client command or RCON, independent of output redirection
 #ifdef SV_HAS_CSQC
 	unsigned int	csqcchecksum;
 #endif
@@ -1099,6 +1100,7 @@ int SV_AmbientSoundIndex(const char *sample);
 void SV_WriteStaticSound(sizebuf_t *msg, const float origin[3], int sound_id,
                          int volume, int attenuation);
 void SV_StartSound(edict_t *entity, int channel, char *sample, int volume, float attenuation);
+qbool SV_SpectatorWantsPrint(const client_t *spec, int entnum, int type);
 void SV_ClientPrintf(client_t *cl, int level, char *fmt, ...);
 void SV_ClientPrintf2(client_t *cl, int level, char *fmt, ...);
 void SV_BroadcastPrintf(int level, char *fmt, ...);
@@ -1134,6 +1136,14 @@ void SV_Cmd_Banremove_f(client_t *sender);
 //
 // sv_user.c
 //
+typedef struct {
+	tokenizecontext_t args;
+	int self, other;
+	float time;
+} sv_cmd_context_t;
+
+void SV_SaveCommandContext(sv_cmd_context_t *context);
+void SV_RestoreCommandContext(sv_cmd_context_t *context);
 qbool SV_CheckClientMapSupport(client_t *client);
 void SV_ExecuteClientMessage (client_t *cl);
 #ifdef USE_PR2

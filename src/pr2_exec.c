@@ -425,10 +425,17 @@ void PR2_EdictBlocked(func_t f)
 //===========================================================================
 qbool PR2_UserInfoChanged(int after)
 {
-	if (sv_vm)
-		return VM_Call(sv_vm, 1, GAME_CLIENT_USERINFO_CHANGED, after, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-	else
+	sv_cmd_context_t saved;
+	qbool result;
+
+	if (!sv_vm)
 		return PR1_UserInfoChanged(after);
+
+	// Both phases must see the same setinfo arguments, even if the mod calls tokenize.
+	SV_SaveCommandContext(&saved);
+	result = VM_Call(sv_vm, 1, GAME_CLIENT_USERINFO_CHANGED, after, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+	SV_RestoreCommandContext(&saved);
+	return result;
 }
 
 //===========================================================================
@@ -496,34 +503,17 @@ void PR2_LoadProgs(void)
 //===========================================================================
 void PR2_GameConsoleCommand(void)
 {
-	int     old_other, old_self;
-	client_t	*cl;
-	int			i;
+	sv_cmd_context_t saved;
+	client_t *sender = sv.command_sender;
 
-	if( sv_vm )
-	{
-		old_self = pr_global_struct->self;
-		old_other = pr_global_struct->other;
-		pr_global_struct->other = 0; //sv_cmd = SV_CMD_CONSOLE;
-		pr_global_struct->self = 0;
+	if (!sv_vm)
+		return;
 
-		for (i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++)
-		{
-			if (!cl->state)
-				continue;
-			if ( cl->isBot )
-				continue;
-
-			if (NET_CompareAdr(cl->netchan.remote_address, net_from))
-			{
-				pr_global_struct->self = EDICT_TO_PROG(cl->edict);
-				break;
-			}
-		}
-		VM_Call(sv_vm, 0, GAME_CONSOLE_COMMAND, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-		pr_global_struct->self = old_self;
-		pr_global_struct->other = old_other;
-	}
+	SV_SaveCommandContext(&saved);
+	pr_global_struct->other = 0;
+	pr_global_struct->self = sender ? EDICT_TO_PROG(sender->edict) : 0;
+	VM_Call(sv_vm, 0, GAME_CONSOLE_COMMAND, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+	SV_RestoreCommandContext(&saved);
 }
 
 //===========================================================================

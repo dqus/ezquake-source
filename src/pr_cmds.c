@@ -375,9 +375,6 @@ void PF_bprint (void)
 	SV_BroadcastPrintf (level, "%s", s);
 }
 
-#define SPECPRINT_CENTERPRINT	0x1
-#define SPECPRINT_SPRINT	0x2
-#define SPECPRINT_STUFFCMD	0x4
 /*
 =================
 PF_sprint
@@ -414,6 +411,8 @@ void PF_sprint (void)
 	}
 
 	client = &svs.clients[entnum-1];
+	if (client->state < cs_preconnected)
+		return;
 
 	SV_ClientPrintf (client, level, "%s", s);
 
@@ -422,10 +421,7 @@ void PF_sprint (void)
 	{
 		for (i = 0, cl = svs.clients; i < MAX_CLIENTS; i++, cl++)
 		{
-			if (!cl->state || !cl->spectator)
-				continue;
-
-			if ((cl->spec_track == entnum) && (cl->spec_print & SPECPRINT_SPRINT))
+			if (SV_SpectatorWantsPrint(cl, entnum, SPECPRINT_SPRINT))
 				SV_ClientPrintf (cl, level, "%s", s);
 		}
 	}
@@ -460,6 +456,8 @@ void PF_centerprint (void)
 	}
 
 	cl = &svs.clients[entnum-1];
+	if (cl->state < cs_preconnected)
+		return;
 
 	ClientReliableWrite_Begin (cl, svc_centerprint, 2 + strlen(s));
 	ClientReliableWrite_String (cl, s);
@@ -478,10 +476,7 @@ void PF_centerprint (void)
 	{
 		for (i = 0, spec = svs.clients; i < MAX_CLIENTS; i++, spec++)
 		{
-			if (!cl->state || !spec->spectator)
-				continue;
-
-			if ((spec->spec_track == entnum) && (cl->spec_print & SPECPRINT_CENTERPRINT))
+			if (SV_SpectatorWantsPrint(spec, entnum, SPECPRINT_CENTERPRINT))
 			{
 				ClientReliableWrite_Begin (spec, svc_centerprint, 2 + strlen(s));
 				ClientReliableWrite_String (spec, s);
@@ -884,6 +879,8 @@ void PF_stuffcmd (void)
 	str = G_STRING(OFS_PARM1);
 
 	cl = &svs.clients[entnum-1];
+	if (cl->state < cs_preconnected)
+		return;
 
 	if (!strncmp(str, "disconnect\n", MAX_STUFFTEXT))
 	{
@@ -915,10 +912,7 @@ void PF_stuffcmd (void)
 		{
 			for (j = 0, spec = svs.clients; j < MAX_CLIENTS; j++, spec++)
 			{
-				if (!cl->state || !spec->spectator)
-					continue;
-
-				if ((spec->spec_track == entnum) && (cl->spec_print & SPECPRINT_STUFFCMD))
+				if (SV_SpectatorWantsPrint(spec, entnum, SPECPRINT_STUFFCMD))
 				{
 					ClientReliableWrite_Begin (spec, svc_stufftext, 2+strlen(buf));
 					ClientReliableWrite_String (spec, buf);
@@ -2431,20 +2425,20 @@ void PF_infokey (void)
 	char	*value;
 	char	*key;
 	static	char ov[256];
-	client_t *cl;
 
 	e = G_EDICT(OFS_PARM0);
 	e1 = NUM_FOR_EDICT(e);
 	key = G_STRING(OFS_PARM1);
-	cl = &svs.clients[e1-1];
 
 	if (e1 == 0)
 	{
 		if ((value = Info_ValueForKey (svs.info, key)) == NULL || !*value)
 			value = Info_Get(&_localinfo_, key);
 	}
-	else if (e1 <= MAX_CLIENTS)
+	else if (e1 > 0 && e1 <= MAX_CLIENTS)
 	{
+		client_t *cl = &svs.clients[e1 - 1];
+
 		value = ov;
 		if (!strncmp(key, "ip", 3))
 			strlcpy(ov, NET_BaseAdrToString (cl->netchan.remote_address), sizeof(ov));
@@ -2456,7 +2450,7 @@ void PF_infokey (void)
 		else if (!strncmp(key, "ping", 5))
 			snprintf(ov, sizeof(ov), "%d", SV_CalcPing (cl));
 		else if (!strncmp(key, "*userid", 8))
-			snprintf(ov, sizeof(ov), "%d", svs.clients[e1 - 1].userid);
+			snprintf(ov, sizeof(ov), "%d", cl->userid);
 		else if (!strncmp(key, "login", 6))
 			value = cl->login;
 		else

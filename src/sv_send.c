@@ -210,6 +210,12 @@ EVENT MESSAGES
 =============================================================================
 */
 
+qbool SV_SpectatorWantsPrint(const client_t *spec, int entnum, int type)
+{
+	return spec->state == cs_spawned && spec->spectator && spec->spec_track == entnum
+		&& (spec->spec_print & type);
+}
+
 static void SV_PrintToClient(client_t *cl, int level, char *string)
 {
 	if (cl->state < cs_preconnected)

@@ -417,6 +417,7 @@ void SV_Map (qbool now)
 	static char     expanded[MAX_QPATH];
 	static char     entityfile[MAX_QPATH];
 	static qbool    changed = false;
+	static qbool    devmap;
 
 	char	*s;
 
@@ -424,6 +425,7 @@ void SV_Map (qbool now)
 	if (now)
 	{
 		char current_level[MAX_QPATH], current_entityfile[MAX_QPATH];
+		qbool current_devmap = devmap;
 
 		if (!changed)
 			return;
@@ -470,7 +472,7 @@ void SV_Map (qbool now)
 		}
 		// <-
 
-		SV_SpawnServer (current_level, !strcasecmp(Cmd_Argv(0), "devmap"), current_entityfile, false);
+		SV_SpawnServer (current_level, current_devmap, current_entityfile, false);
 
 #ifdef SERVERONLY
 		SV_BroadcastCommand ("changing\n"
@@ -509,6 +511,8 @@ void SV_Map (qbool now)
 		return;
 	}
 
+	// The command arguments may belong to another command by the time we spawn.
+	devmap = !strcasecmp(Cmd_Argv(0), "devmap");
 	changed = true;
 #ifndef SERVERONLY
 	if (!com_serveractive) {

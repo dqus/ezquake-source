@@ -3152,6 +3152,7 @@ static void Cmd_Join_f (client_t *sv_client)
 
 	// call the prog function for removing a client
 	// this will set the body to a dead frame, among other things
+	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameClientDisconnect(1);
 
@@ -3168,6 +3169,8 @@ static void Cmd_Join_f (client_t *sv_client)
 	SetUpClientEdict (sv_client, sv_client->edict);
 
 	// call the progs to get default spawn parms for the new client
+	pr_global_struct->time = sv.time;
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameSetNewParms();
 
 	// copy spawn parms out of the client_t
@@ -3236,6 +3239,7 @@ static void Cmd_Observe_f (client_t *sv_client)
 
 	// call the prog function for removing a client
 	// this will set the body to a dead frame, among other things
+	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameClientDisconnect(0);
 
@@ -3252,6 +3256,8 @@ static void Cmd_Observe_f (client_t *sv_client)
 	SetUpClientEdict (sv_client, sv_client->edict);
 
 	// call the progs to get default spawn parms for the new client
+	pr_global_struct->time = sv.time;
+	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameSetNewParms();
 
 	SV_SpawnSpectator (sv_client->edict);
@@ -3792,19 +3798,43 @@ static const ucmd_t ucmds[] =
 	{NULL, NULL}
 };
 
+// A mod can tokenize another command or call back into the server for another player.
+void SV_SaveCommandContext(sv_cmd_context_t *context)
+{
+	Cmd_SaveContext(&context->args);
+	context->self = pr_global_struct->self;
+	context->other = pr_global_struct->other;
+	context->time = pr_global_struct->time;
+}
+
+void SV_RestoreCommandContext(sv_cmd_context_t *context)
+{
+	Cmd_RestoreContext(&context->args);
+	pr_global_struct->self = context->self;
+	pr_global_struct->other = context->other;
+	pr_global_struct->time = context->time;
+}
+
 static qbool SV_ExecutePRCommand (client_t *client, char *s)
 {
+	sv_cmd_context_t saved;
+	qbool handled;
+
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(client->edict);
-	if (PR1_ParseClientCmd(s))
-		return true;
-	return PR_ClientCmd();
+	handled = PR1_ParseClientCmd(s) || PR_ClientCmd();
+	SV_RestoreCommandContext(&saved);
+	return handled;
 }
 
 static void SV_ExecuteUserCommand(client_t *client, char *s, qbool from_progs)
 {
+	client_t *previous = sv.command_sender;
 	const ucmd_t *u;
 
+	// Synchronous mod commands inherit the sender even while their output is captured.
+	sv.command_sender = client;
 	Cmd_TokenizeString(s);
 	for (u = ucmds; u->name; u++) {
 		if (!strcmp(Cmd_Argv(0), u->name))
@@ -3813,7 +3843,7 @@ static void SV_ExecuteUserCommand(client_t *client, char *s, qbool from_progs)
 
 	// A command handed back by the game must not be offered to it again.
 	if (!from_progs && (!u->name || u->overrideable) && SV_ExecutePRCommand(client, s))
-		return;
+		goto done;
 
 	if (u->func)
 		u->func(client);
@@ -3821,20 +3851,19 @@ static void SV_ExecuteUserCommand(client_t *client, char *s, qbool from_progs)
 		u->console_func();
 	else
 		Con_Printf("Bad user command: %s\n", Cmd_Argv(0));
+
+done:
+	sv.command_sender = previous;
 }
 
 // The clientcommand builtin can run inside another client's command.
 void SV_ExecuteUserCommandFromProgs(client_t *client, char *s)
 {
-	tokenizecontext_t saved;
-	int old_self = pr_global_struct->self;
-	int old_other = pr_global_struct->other;
+	sv_cmd_context_t saved;
 
-	Cmd_SaveContext(&saved);
+	SV_SaveCommandContext(&saved);
 	SV_ExecuteUserCommand(client, s, true);
-	Cmd_RestoreContext(&saved);
-	pr_global_struct->self = old_self;
-	pr_global_struct->other = old_other;
+	SV_RestoreCommandContext(&saved);
 }
 
 /*
@@ -4688,11 +4717,14 @@ static void SV_ExecuteClientMove(client_t* cl, usercmd_t oldest, usercmd_t oldcm
 	int playernum = cl - svs.clients;
 	int sequence = cl->netchan.incoming_sequence;
 	usercmd_t lostcmd = cl->lastcmd;
+	client_t *previous = sv.command_sender;
 
 	if (sv.paused) {
 		return;
 	}
 
+	// Only moves from a client packet have a sender. Bots use SV_RunBotCmd.
+	sv.command_sender = cl;
 	lostcmd.impulse = 0; // the impulse belongs to the command that already ran
 
 	SV_PreRunCmd();
@@ -4717,6 +4749,7 @@ static void SV_ExecuteClientMove(client_t* cl, usercmd_t oldest, usercmd_t oldcm
 	SV_RunCmd(cl, &newcmd, sequence, false, false);
 
 	SV_PostRunCmd(cl);
+	sv.command_sender = previous;
 }
 
 #ifdef MVD_PEXT1_DEBUG_ANTILAG
@@ -4917,6 +4950,7 @@ static void SV_ReadQCRequest(client_t *cl, qbool dispatch)
 {
 	char args[8];
 	char *rname;
+	client_t *previous;
 	int i;
 
 	// qcrequest only makes sense for a game with a VM loaded
@@ -5060,7 +5094,10 @@ done:
 	// name via trap_Argv(0) and arg values via the qcrequestarg trap. There
 	// is no PR1 CSEv_* branch: dispatch is only true for PR2 mods, PR1 calls
 	// come with dispatch=false and return above.
+	previous = sv.command_sender;
+	sv.command_sender = cl;
 	PR2_QCRequest(cl->edict, qcrequest_argc);
+	sv.command_sender = previous;
 }
 #endif
 
