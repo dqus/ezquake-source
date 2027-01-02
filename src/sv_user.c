@@ -1322,6 +1322,8 @@ static void Cmd_Begin_f (client_t *sv_client)
 
 	if (!sv.loadgame)
 	{
+		sv_cmd_context_t saved;
+
 		if (sv_client->spectator)
 			SV_SpawnSpectator (sv_client->edict);
 
@@ -1330,15 +1332,18 @@ static void Cmd_Begin_f (client_t *sv_client)
 			(&PR_GLOBAL(parm1))[i] = sv_client->spawn_parms[i];
 
 		// call the spawn function
+		SV_SaveCommandContext(&saved);
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 		G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 		PR_GameClientConnect(sv_client->spectator);
+		SV_RestoreCommandContext(&saved);
 
 		// actually spawn the player
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 		PR_GamePutClientInServer(sv_client->spectator);
+		SV_RestoreCommandContext(&saved);
 	}
 
 	// clear the net statistics, because connecting gives a bogus picture
@@ -3105,6 +3110,7 @@ Set client to player mode without reconnecting
 */
 static void Cmd_Join_f (client_t *sv_client)
 {
+	sv_cmd_context_t saved;
 	int i;
 	int clients;
 
@@ -3152,9 +3158,11 @@ static void Cmd_Join_f (client_t *sv_client)
 
 	// call the prog function for removing a client
 	// this will set the body to a dead frame, among other things
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameClientDisconnect(1);
+	SV_RestoreCommandContext(&saved);
 
 	// this is like SVC_DirectConnect.
 	// turn the spectator into a player
@@ -3166,12 +3174,14 @@ static void Cmd_Join_f (client_t *sv_client)
 	Info_Remove(&sv_client->_userinfoshort_ctx_, "*spectator");
 
 	// like Cmd_Spawn_f(sv_client)
+	pr_global_struct->time = sv.time;
 	SetUpClientEdict (sv_client, sv_client->edict);
 
 	// call the progs to get default spawn parms for the new client
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameSetNewParms();
+	SV_RestoreCommandContext(&saved);
 
 	// copy spawn parms out of the client_t
 	for (i=0 ; i<NUM_SPAWN_PARMS ; i++)
@@ -3182,12 +3192,14 @@ static void Cmd_Join_f (client_t *sv_client)
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GameClientConnect(0);
+	SV_RestoreCommandContext(&saved);
 
 	// actually spawn the player
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GamePutClientInServer(0);
+	SV_RestoreCommandContext(&saved);
 
 	MVD_PlayerReset(NUM_FOR_EDICT(sv_client->edict) - 1);
 
@@ -3204,6 +3216,7 @@ Set client to spectator mode without reconnecting
 */
 static void Cmd_Observe_f (client_t *sv_client)
 {
+	sv_cmd_context_t saved;
 	int i;
 	int spectators, vips;
 
@@ -3239,9 +3252,11 @@ static void Cmd_Observe_f (client_t *sv_client)
 
 	// call the prog function for removing a client
 	// this will set the body to a dead frame, among other things
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameClientDisconnect(0);
+	SV_RestoreCommandContext(&saved);
 
 	// this is like SVC_DirectConnect.
 	// turn the player into a spectator
@@ -3253,12 +3268,14 @@ static void Cmd_Observe_f (client_t *sv_client)
 	Info_SetStar (&sv_client->_userinfoshort_ctx_, "*spectator", "1");
 
 	// like Cmd_Spawn_f(sv_client)
+	pr_global_struct->time = sv.time;
 	SetUpClientEdict (sv_client, sv_client->edict);
 
 	// call the progs to get default spawn parms for the new client
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GameSetNewParms();
+	SV_RestoreCommandContext(&saved);
 
 	SV_SpawnSpectator (sv_client->edict);
 
@@ -3271,10 +3288,12 @@ static void Cmd_Observe_f (client_t *sv_client)
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GameClientConnect(1);
+	SV_RestoreCommandContext(&saved);
 
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GamePutClientInServer(1); // let mod know we put spec not player
+	SV_RestoreCommandContext(&saved);
 
 	MVD_PlayerReset(NUM_FOR_EDICT(sv_client->edict) - 1);
 
