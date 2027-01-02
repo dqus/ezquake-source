@@ -1366,7 +1366,33 @@ static qbool Cmd_LegacyCommand (void)
 cmd_function_t	*cmd_hash_array[CMD_HASHPOOL_SIZE];
 /*static*/ cmd_function_t	*cmd_functions;		// possible commands to execute
 
-static  tokenizecontext_t cmd_tokenizecontext;
+static cmd_scope_t cmd_root = { NULL, &cmd_root.local };
+static cmd_scope_t *cmd_scope = &cmd_root;
+
+void Cmd_PushContext(cmd_scope_t *scope)
+{
+	scope->parent = cmd_scope;
+	scope->args = cmd_scope->args;
+	cmd_scope = scope;
+}
+
+void Cmd_PopContext(cmd_scope_t *scope)
+{
+	assert(cmd_scope == scope);
+	cmd_scope = scope->parent;
+}
+
+void Cmd_ResetContext(void)
+{
+	cmd_scope = &cmd_root;
+}
+
+// Tokenization replaces all arguments, so the local buffer needs no initial copy.
+static tokenizecontext_t *Cmd_NewArgs(void)
+{
+	cmd_scope->args = &cmd_scope->local;
+	return cmd_scope->args;
+}
 
 static	char	*cmd_null_string = "";
 
@@ -1391,22 +1417,27 @@ char *Cmd_ArgsEx (tokenizecontext_t *ctx)
 
 // Returns a single string containing argv(start) to argv(argc() - 1)
 // Unlike Cmd_Args, shrinks spaces between argvs
-char *Cmd_MakeArgsEx (tokenizecontext_t *ctx, int start)
+static char *Cmd_BuildArgs(tokenizecontext_t *ctx, int start, tokenizecontext_t *dest)
 {
 	int i, c;
 
-	ctx->text[0] = 0;
+	dest->text[0] = 0;
 	c = Cmd_ArgcEx(ctx);
 
 	for (i = start; i < c; i++)
 	{
 		if (i > start)
-			strlcat (ctx->text, " ", sizeof (ctx->text) - strlen (ctx->text));
+			strlcat (dest->text, " ", sizeof (dest->text) - strlen (dest->text));
 
-		strlcat (ctx->text, Cmd_ArgvEx(ctx, i), sizeof (ctx->text) - strlen (ctx->text));
+		strlcat (dest->text, Cmd_ArgvEx(ctx, i), sizeof (dest->text) - strlen (dest->text));
 	}
 
-	return ctx->text;
+	return dest->text;
+}
+
+char *Cmd_MakeArgsEx (tokenizecontext_t *ctx, int start)
+{
+	return Cmd_BuildArgs(ctx, start, ctx);
 }
 
 // Parses the given string into command line tokens.
@@ -1462,53 +1493,63 @@ void Cmd_TokenizeStringEx(tokenizecontext_t* ctx, const char* text)
 
 int Cmd_Argc (void)
 {
-	return Cmd_ArgcEx(&cmd_tokenizecontext);
+	return Cmd_ArgcEx(cmd_scope->args);
 }
 
 char *Cmd_Argv (int arg)
 {
-	return Cmd_ArgvEx(&cmd_tokenizecontext, arg);
+	return Cmd_ArgvEx(cmd_scope->args, arg);
 }
 
 //Returns a single string containing argv(1) to argv(argc() - 1)
 char *Cmd_Args (void)
 {
-	return Cmd_ArgsEx(&cmd_tokenizecontext);
+	return Cmd_ArgsEx(cmd_scope->args);
 }
 
 //Returns a single string containing argv(start) to argv(argc() - 1)
 //Unlike Cmd_Args, shrinks spaces between argvs
 char *Cmd_MakeArgs (int start)
 {
-	return Cmd_MakeArgsEx(&cmd_tokenizecontext, start);
+	return Cmd_BuildArgs(cmd_scope->args, start, &cmd_scope->local);
 }
 
 //Parses the given string into command line tokens.
 void Cmd_TokenizeString (const char *text)
 {
-	Cmd_TokenizeStringEx(&cmd_tokenizecontext, text);
+	Cmd_TokenizeStringEx(Cmd_NewArgs(), text);
 }
 
 #ifdef SV_HAS_CSQC
 void Cmd_SetRawArgv0 (const char *text)
 {
-	memset(&cmd_tokenizecontext, 0, sizeof(cmd_tokenizecontext));
-	strlcpy(cmd_tokenizecontext.argv_buf, text, sizeof(cmd_tokenizecontext.argv_buf));
-	cmd_tokenizecontext.cmd_argc = 1;
-	cmd_tokenizecontext.cmd_argv[0] = cmd_tokenizecontext.argv_buf;
+	tokenizecontext_t *ctx = Cmd_NewArgs();
+
+	memset(ctx, 0, sizeof(*ctx));
+	strlcpy(ctx->argv_buf, text, sizeof(ctx->argv_buf));
+	ctx->cmd_argc = 1;
+	ctx->cmd_argv[0] = ctx->argv_buf;
 }
 #endif
 
-// save cmd_tokenizecontext struct to ctx
-void Cmd_SaveContext(tokenizecontext_t *ctx)
+// A snapshot can be restored in a different buffer from the one it came from.
+static void Cmd_CopyContext(tokenizecontext_t *dest, const tokenizecontext_t *src)
 {
-	ctx[0] = cmd_tokenizecontext;
+	int i;
+
+	*dest = *src;
+	for (i = 0; i < src->cmd_argc; i++)
+		dest->cmd_argv[i] = dest->argv_buf + (src->cmd_argv[i] - src->argv_buf);
 }
 
-// restore cmd_tokenizecontext struct from ctx
+void Cmd_SaveContext(tokenizecontext_t *ctx)
+{
+	Cmd_CopyContext(ctx, cmd_scope->args);
+}
+
 void Cmd_RestoreContext(tokenizecontext_t *ctx)
 {
-	cmd_tokenizecontext = ctx[0];
+	Cmd_CopyContext(Cmd_NewArgs(), ctx);
 }
 
 void Cmd_AddCommand (char *cmd_name, xcommand_t function)
@@ -2143,7 +2184,7 @@ static void Cmd_ExecuteStringEx (cbuf_t *context, char *text)
 	tp_cancel_team_message = false;
 #endif
 	Cmd_ExpandString(text, text_exp);
-	Cmd_TokenizeStringEx2(&cmd_tokenizecontext, text_exp, cl_curlybraces.integer);
+	Cmd_TokenizeStringEx2(Cmd_NewArgs(), text_exp, cl_curlybraces.integer);
 
 	if (!Cmd_Argc())
 		goto done; // no tokens

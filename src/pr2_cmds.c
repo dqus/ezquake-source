@@ -756,9 +756,9 @@ void PF2_executecmd(void)
 
 	// GAME_INIT can execute commands before the mod has supplied its globals.
 	if (!sv.game_edicts) {
-		Cmd_SaveContext(&saved.args);
+		Cmd_PushContext(&saved.args);
 		Cbuf_ExecuteEx(&cbuf_server);
-		Cmd_RestoreContext(&saved.args);
+		Cmd_PopContext(&saved.args);
 		return;
 	}
 

@@ -148,6 +148,17 @@ typedef struct tokenizecontext_s
 
 } tokenizecontext_t;
 
+// A nested command reads the caller's arguments until it parses its own.
+typedef struct cmd_scope_s {
+	struct cmd_scope_s *parent;
+	tokenizecontext_t *args;
+	tokenizecontext_t local;
+} cmd_scope_t;
+
+void Cmd_PushContext(cmd_scope_t *scope);
+void Cmd_PopContext(cmd_scope_t *scope);
+void Cmd_ResetContext(void);
+
 int Cmd_ArgcEx (tokenizecontext_t *ctx);
 char *Cmd_ArgvEx (tokenizecontext_t *ctx, int arg);
 

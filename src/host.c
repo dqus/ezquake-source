@@ -466,6 +466,8 @@ void SYSINFO_Init(void)
 
 void Host_Abort (void)
 {
+	// longjmp discards any command scopes on the stack.
+	Cmd_ResetContext();
 #ifndef CLIENTONLY
 	// A CSQC error can unwind a client command while the listen server stays up.
 	sv.command_sender = NULL;

@@ -1340,6 +1340,7 @@ static void Cmd_Begin_f (client_t *sv_client)
 		SV_RestoreCommandContext(&saved);
 
 		// actually spawn the player
+		SV_SaveCommandContext(&saved);
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 		PR_GamePutClientInServer(sv_client->spectator);
@@ -3174,6 +3175,7 @@ static void Cmd_Join_f (client_t *sv_client)
 	Info_Remove(&sv_client->_userinfoshort_ctx_, "*spectator");
 
 	// like Cmd_Spawn_f(sv_client)
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	SetUpClientEdict (sv_client, sv_client->edict);
 
@@ -3188,6 +3190,7 @@ static void Cmd_Join_f (client_t *sv_client)
 		sv_client->spawn_parms[i] = (&PR_GLOBAL(parm1))[i];
 
 	// call the spawn function
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
@@ -3195,6 +3198,7 @@ static void Cmd_Join_f (client_t *sv_client)
 	SV_RestoreCommandContext(&saved);
 
 	// actually spawn the player
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
@@ -3268,6 +3272,7 @@ static void Cmd_Observe_f (client_t *sv_client)
 	Info_SetStar (&sv_client->_userinfoshort_ctx_, "*spectator", "1");
 
 	// like Cmd_Spawn_f(sv_client)
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	SetUpClientEdict (sv_client, sv_client->edict);
 
@@ -3284,12 +3289,14 @@ static void Cmd_Observe_f (client_t *sv_client)
 		sv_client->spawn_parms[i] = (&PR_GLOBAL(parm1))[i];
 
 	// call the spawn function
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	G_FLOAT(OFS_PARM0) = (float) sv_client->vip;
 	PR_GameClientConnect(1);
 	SV_RestoreCommandContext(&saved);
 
+	SV_SaveCommandContext(&saved);
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_client->edict);
 	PR_GamePutClientInServer(1); // let mod know we put spec not player
@@ -3820,7 +3827,7 @@ static const ucmd_t ucmds[] =
 // A mod can tokenize another command or call back into the server for another player.
 void SV_SaveCommandContext(sv_cmd_context_t *context)
 {
-	Cmd_SaveContext(&context->args);
+	Cmd_PushContext(&context->args);
 	context->self = pr_global_struct->self;
 	context->other = pr_global_struct->other;
 	context->time = pr_global_struct->time;
@@ -3828,7 +3835,7 @@ void SV_SaveCommandContext(sv_cmd_context_t *context)
 
 void SV_RestoreCommandContext(sv_cmd_context_t *context)
 {
-	Cmd_RestoreContext(&context->args);
+	Cmd_PopContext(&context->args);
 	pr_global_struct->self = context->self;
 	pr_global_struct->other = context->other;
 	pr_global_struct->time = context->time;

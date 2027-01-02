@@ -1137,7 +1137,7 @@ void SV_Cmd_Banremove_f(client_t *sender);
 // sv_user.c
 //
 typedef struct {
-	tokenizecontext_t args;
+	cmd_scope_t args;
 	int self, other;
 	float time;
 } sv_cmd_context_t;
