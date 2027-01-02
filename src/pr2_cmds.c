@@ -2366,6 +2366,19 @@ intptr_t PF2_Map_Extension(char *name, int mapto)
 }
 /////////Bot Functions
 extern cvar_t maxclients, maxspectators;
+
+// Each callback can tokenize commands or change the game globals independently.
+static void PF2_RunBotCallback(client_t *bot, void (*callback)(int))
+{
+	sv_cmd_context_t saved;
+
+	SV_SaveCommandContext(&saved);
+	pr_global_struct->time = sv.time;
+	pr_global_struct->self = EDICT_TO_PROG(bot->edict);
+	callback(0);
+	SV_RestoreCommandContext(&saved);
+}
+
 int PF2_Add_Bot(char *name, int bottomcolor, int topcolor, char *skin)
 {
 	client_t *cl, *newcl = NULL;
@@ -2375,7 +2388,6 @@ int PF2_Add_Bot(char *name, int bottomcolor, int topcolor, char *skin)
 	char   *s;
 	edict_t *ent;
 	eval_t *val;
-	int old_self;
 	char info[MAX_EXT_INFO_STRING];
 
 	// Count active player slots.
@@ -2485,14 +2497,8 @@ int PF2_Add_Bot(char *name, int bottomcolor, int topcolor, char *skin)
 	MVD_PlayerReset(edictnum - 1);
 	newcl->sendinfo = true;
 
-	old_self = pr_global_struct->self;
-	pr_global_struct->time = sv.time;
-	pr_global_struct->self = EDICT_TO_PROG(newcl->edict);
-
-	PR2_GameClientConnect(0);
-	PR2_GamePutClientInServer(0);
-
-	pr_global_struct->self = old_self;
+	PF2_RunBotCallback(newcl, PR2_GameClientConnect);
+	PF2_RunBotCallback(newcl, PR2_GamePutClientInServer);
 	return edictnum;
 }
 
@@ -2504,9 +2510,8 @@ void RemoveBot(client_t *cl)
 
 	SV_ClearEntityHistory(cl);
 	SV_ClearServerinfoQueue(&cl->serverinfo_queue);
-	pr_global_struct->self = EDICT_TO_PROG(cl->edict);
-	if ( sv_vm )
-		PR2_GameClientDisconnect(0);
+	if (sv_vm)
+		PF2_RunBotCallback(cl, PR2_GameClientDisconnect);
 
 	cl->old_frags = 0;
 	cl->edict->v->frags = 0.0;
@@ -2523,7 +2528,6 @@ void RemoveBot(client_t *cl)
 void PF2_Remove_Bot(int entnum)
 {
 	client_t *cl;
-	int old_self;
 
 	if ( entnum < 1 || entnum > MAX_CLIENTS )
 	{
@@ -2536,12 +2540,8 @@ void PF2_Remove_Bot(int entnum)
 		Con_Printf( "tried to remove a non-botclient %d \n", entnum );
 		return;
 	}
-	old_self = pr_global_struct->self; //save self
 
-	pr_global_struct->self = entnum;
 	RemoveBot(cl);
-	pr_global_struct->self = old_self;
-
 }
 
 // FIXME: Why PR2_UserInfoChanged is not called here? Like for normal players.
