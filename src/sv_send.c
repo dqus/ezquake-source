@@ -138,8 +138,8 @@ qbool SV_AddToRedirect(char *msg)
 	if (!sv_redirected)
 		return false;
 
-	// FIXME: probably we should check client's MTU instead of fixed MIN_MTU.
-	if (strlen(msg) + strlen(outputbuf) > /* MAX_MSGLEN */ MIN_MTU - 10)
+	// readcmd captures text locally. Flushing at the packet limit would discard it.
+	if (sv_redirected != RD_MOD && strlen(msg) + strlen(outputbuf) > MIN_MTU - 10)
 		SV_FlushRedirect ();
 
 	strlcat(outputbuf, msg, sizeof(outputbuf));
