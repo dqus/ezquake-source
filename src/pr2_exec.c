@@ -578,6 +578,7 @@ void PR2_QCRequest(edict_t* cl_ent, int argcount)
 		return;
 
 	Cmd_SetRawArgv0(SV_QCRequestName());
+	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(cl_ent);
 	VM_Call(sv_vm, 1, GAME_QCREQUEST, argcount, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 	pr_global_struct->self = old_self;
