@@ -530,10 +530,12 @@ void PR2_PausedTic(float duration)
 void PR2_ClearEdict(edict_t* e)
 {
 	if (sv_vm && sv_vm->pr2_references && (sv_vm->type == VMI_NATIVE || sv_vm->type == VMI_BYTECODE || sv_vm->type == VMI_COMPILED)) {
-		int old_self = pr_global_struct->self;
+		sv_cmd_context_t saved;
+
+		SV_SaveCommandContext(&saved);
 		pr_global_struct->self = EDICT_TO_PROG(e);
 		VM_Call(sv_vm, 0, GAME_CLEAR_EDICT, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-		pr_global_struct->self = old_self;
+		SV_RestoreCommandContext(&saved);
 	}
 }
 
